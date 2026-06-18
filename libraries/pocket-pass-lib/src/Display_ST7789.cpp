@@ -15,6 +15,7 @@ static uint8_t  g_text_rot = 0;
 static bool     g_has_framebuffer = false;
 static bool     g_frame_dirty = false;
 static uint16_t g_frame_hold_depth = 0;
+static bool     g_transition_pending = false;
 // Soft, low-saturation RGB565 palettes intended for small ST7789 displays.
 // Order: name, background, foreground, accent, selected background, selected foreground.
 static const UIColorPalette kPalettes[] = {
@@ -684,11 +685,113 @@ void LCD_EndFrame(void) {
   }
 }
 
-void LCD_Present(void) {
-  if (g_frame_hold_depth > 0 || !g_frame_dirty) return;
-  if (g_has_framebuffer) {
-    framebuffer.pushSprite(0, 0);
+static void pushTransitionRows(uint16_t y, uint16_t h) {
+  if (!g_has_framebuffer || h == 0 || y >= g_height) return;
+  if ((uint32_t)y + h > g_height) h = (uint16_t)(g_height - y);
+  uint16_t* pixels = (uint16_t*)framebuffer.getPointer();
+  if (!pixels) return;
+  tft.pushImage(0, y, g_width, h, pixels + ((uint32_t)y * g_width));
+}
+
+
+static void runCrtTransition() {
+  const uint16_t bg = UI_ColorBg();
+  const uint16_t lineColor = UI_ColorFg();
+  const uint16_t center = g_height / 2U;
+  const uint8_t steps = 30;
+  const uint8_t frameDelayMs = 2;
+  const uint16_t lineH = 5;
+  const uint16_t expandLineH = (uint16_t)(lineH + 2U);
+
+  uint16_t previousCover = 0;
+  for (uint8_t step = 1; step <= steps; ++step) {
+    const uint16_t cover = (uint16_t)(((uint32_t)center * step) / steps);
+    const uint16_t stripH = (uint16_t)(cover - previousCover);
+
+    tft.startWrite();
+    if (stripH > 0) {
+      // Cover only the newly collapsed strips. This keeps both phases similar in cost.
+      tft.fillRect(0, (uint16_t)(previousCover), g_width, stripH, bg);
+      tft.fillRect(0, (uint16_t)(g_height - cover), g_width, stripH, bg);
+    }
+
+    const uint16_t topEdge = (uint16_t)min((uint32_t)g_height - lineH, (uint32_t)cover);
+    const uint16_t bottomEdge = cover + lineH < g_height
+        ? (uint16_t)(g_height - cover - lineH)
+        : 0;
+    tft.fillRect(0, topEdge, g_width, lineH, lineColor);
+    tft.fillRect(0, bottomEdge, g_width, lineH, lineColor);
+    tft.endWrite();
+
+    previousCover = cover;
+    delay(frameDelayMs);
   }
+
+  tft.startWrite();
+  tft.fillScreen(bg);
+  const uint16_t lineY = center >= expandLineH / 2U ? (uint16_t)(center - (expandLineH / 2U)) : 0;
+  tft.fillRect(0, lineY, g_width, expandLineH, lineColor);
+  tft.endWrite();
+  delay(35);
+
+  uint16_t previousHalf = 0;
+  uint16_t previousTopEdge = lineY;
+  uint16_t previousBottomEdge = lineY;
+  for (uint8_t step = 1; step <= steps; ++step) {
+    const uint16_t half = (uint16_t)(((uint32_t)center * step) / steps);
+    const uint16_t topEdge = center > half
+        ? (uint16_t)((center - half) > 1U ? (center - half - 1U) : 0U)
+        : 0;
+    const uint16_t bottomEdge = (uint16_t)min(
+        (uint32_t)g_height - expandLineH,
+        (uint32_t)center + half - (expandLineH - 1U));
+
+    tft.startWrite();
+    if (topEdge < (uint16_t)(previousTopEdge + expandLineH)) {
+      const uint16_t topRestoreH = (uint16_t)(previousTopEdge + expandLineH - topEdge);
+      pushTransitionRows(topEdge, topRestoreH);
+    }
+    if (bottomEdge > previousBottomEdge) {
+      const uint16_t bottomRestoreH = (uint16_t)(bottomEdge + expandLineH - previousBottomEdge);
+      pushTransitionRows(previousBottomEdge, bottomRestoreH);
+    }
+
+    tft.fillRect(0, topEdge, g_width, expandLineH, lineColor);
+    tft.fillRect(0, bottomEdge, g_width, expandLineH, lineColor);
+    tft.endWrite();
+
+    previousHalf = half;
+    previousTopEdge = topEdge;
+    previousBottomEdge = bottomEdge;
+    delay(frameDelayMs);
+  }
+  framebuffer.pushSprite(0, 0);
+}
+
+static void runPaletteTransition() {
+
+  runCrtTransition();
+}
+
+void LCD_BeginTransition(void) {
+  if (!g_has_framebuffer || g_transition_pending) return;
+  g_transition_pending = true;
+}
+
+void LCD_EndTransition(void) {
+  if (!g_transition_pending) {
+    LCD_Present();
+    return;
+  }
+
+  g_transition_pending = false;
+  if (g_has_framebuffer && g_frame_dirty) runPaletteTransition();
+  g_frame_dirty = false;
+}
+
+void LCD_Present(void) {
+  if (g_transition_pending || g_frame_hold_depth > 0 || !g_frame_dirty) return;
+  if (g_has_framebuffer) framebuffer.pushSprite(0, 0);
   g_frame_dirty = false;
 }
 

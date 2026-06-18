@@ -52,6 +52,7 @@ TextInputUI::TextInputUI(const char* title,
 
 // ==== Public ====
 void TextInputUI::begin(SimpleRotaryController& encoder) {
+  LCD_BeginTransition();
   _encPtr = &encoder;
 
   _pickerMode = (_inputMode == InputMode::PASSCODE) ? PickerMode::NUM
@@ -72,10 +73,11 @@ void TextInputUI::begin(SimpleRotaryController& encoder) {
   drawStaticUI();
   drawInputText();
   drawScroller();
-  LCD_Present();
+  LCD_EndTransition();
 }
 
 void TextInputUI::begin() {
+  LCD_BeginTransition();
   if (_encPtr == nullptr) _encPtr = _encCtorPtr;
 
   _pickerMode = (_inputMode == InputMode::PASSCODE) ? PickerMode::NUM
@@ -96,7 +98,7 @@ void TextInputUI::begin() {
   drawStaticUI();
   drawInputText();
   drawScroller();
-  LCD_Present();
+  LCD_EndTransition();
 }
 
 void TextInputUI::update() {

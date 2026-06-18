@@ -305,6 +305,7 @@ static void bootMSCMode() {
     static const char* items[] = {"[ Unmount ]" };
     menu.setMenu(items, 1);
     menu.setSelectedIndex(0);
+    
   } else {
     menu.setSubTitle("MSC init failed");  
     static const char* items[] = { "[ REBOOT ]" };
@@ -325,12 +326,14 @@ static void bootMSCMode() {
     if (lastA == HIGH && a == LOW) break;
     lastA = a;
     delay(5);
+    LCD_EndTransition();
   }
 
   if (g_prefs.begin(MSC_NS, false, MSC_PART)) {
     g_prefs.putBool(MSC_KEY, false);
     g_prefs.end();
   }
+  
   ESP.restart();
 }
 

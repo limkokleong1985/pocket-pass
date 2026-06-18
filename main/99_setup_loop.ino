@@ -18,7 +18,7 @@ void setup() {
   menu.setInvertDirection(!INVERT_MENU_SELECTION);
   drawLogo();
   delay(2000);
-
+  LCD_BeginTransition();
   if (consumeMSCFlag()) {
     bootMSCMode();
     return;
@@ -104,6 +104,7 @@ void setup() {
         String rpin = promptPasscode6("Recover", "Enter 6-digit PIN");
         String rkey = runTextInput("Recovery Key", "Enter Recovery key", 64, TextInputUI::InputMode::STANDARD, false);
         rkey.trim();
+        LCD_BeginTransition();
         LoadingScope loading2("LOADING", "Checking...");
         if (!recoverWithPINandRecovery(rpin, rkey)) {
           waitForButtonB("Error", "Recovery failed", "OK");

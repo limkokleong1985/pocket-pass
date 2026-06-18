@@ -78,6 +78,8 @@ void LCD_Init(void);
 void LCD_BeginFrame(void);
 void LCD_EndFrame(void);
 void LCD_Present(void);
+void LCD_BeginTransition(void);
+void LCD_EndTransition(void);
 
 uint8_t UI_PaletteCount(void);
 const char* UI_PaletteName(uint8_t idx);

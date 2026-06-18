@@ -49,6 +49,7 @@ static inline void clearReturnState() {
 }
 
 static void showLoading(const char* title, const char* subtitle) {
+  //LCD_BeginTransition();
   static char tbuf[64];
   static char sbuf[160];
   const char* t = title && title[0] ? title : "LOADING";
@@ -62,6 +63,7 @@ static void showLoading(const char* title, const char* subtitle) {
   menu.setSubTitle(sbuf);
   const char* empty[1] = { nullptr };
   menu.setMenu(empty, 0);
+  LCD_EndTransition();
   menuLoopAuto();
 }
 
@@ -80,6 +82,7 @@ static void updateLoading(const char* subtitle) {
 }
 
 static void hideLoading() {
+  //LCD_BeginTransition();
   menu.clearScreen(BLACK);
   menuLoopAuto();
 }
@@ -106,6 +109,7 @@ static bool selectDestinationCategory(size_t sourceCidx, size_t& outDestCidx) {
   MenuContext savedCtx = g_menuCtx;
   int savedSel = menu.getSelectedIndex();
 
+  LCD_BeginTransition();
   menu.clearScreen(BLACK);
   menu.setTitle("Move To");
   menu.setSubTitle("Select category");
@@ -124,6 +128,7 @@ static bool selectDestinationCategory(size_t sourceCidx, size_t& outDestCidx) {
   count++;
 
   menu.setMenu(items, count);
+  LCD_EndTransition();
 
   // Temporary modal: poll the buttons like other modals
   g_menuCtx = MenuContext::None; // indicate we're in a modal
@@ -161,6 +166,8 @@ static bool selectDestinationCategory(size_t sourceCidx, size_t& outDestCidx) {
     delay(5);
   }
 
+  LCD_BeginTransition();
+
   // Restore handlers and context
   g_menuCtx = savedCtx;
   menu.setOnSelect(MENU_OnSelect);
@@ -188,12 +195,14 @@ static void PW_MODE_OnBack() {
 
 static PwGenMode promptPwGenMode(const char* title = "Password Mode") {
   // Build modal screen
+  LCD_BeginTransition();
   menu.clearScreen(BLACK);
   menu.setTitle(title);
   menu.setSubTitle("Choose method");
   static const char* items[] = { "[ AUTO GENERATE ]", "[ MANUAL DEFINE ]", "[ CANCEL ]" };
   menu.setMenu(items, 3);
   menu.setSelectedIndex(0);
+  LCD_EndTransition();
 
   // Save state to restore after modal
   MenuContext savedCtx = g_menuCtx;
@@ -225,6 +234,8 @@ static PwGenMode promptPwGenMode(const char* title = "Password Mode") {
     lastB = b;
     delay(5);
   }
+
+  //LCD_BeginTransition();
 
   // Restore main handlers based on saved context
   switch (savedCtx) {
@@ -294,11 +305,13 @@ static void waitForButtonB(const char* title, const char* message, const char* b
 
   items[0] = (btn && btn[0]) ? btn : "OK";
 
+  LCD_BeginTransition();
   menu.clearScreen(BLACK);
   menu.setTitle(tbuf);
   menu.setSubTitle(sbuf);
   menu.setMenu(items, 1);
   menu.setSelectedIndex(0);
+  LCD_EndTransition();
 
   // Use dedicated modal handlers and also watch physical button
   g_ok_modal_done = false;
@@ -316,6 +329,8 @@ static void waitForButtonB(const char* title, const char* message, const char* b
     lastB = b;
     delay(5);
   }
+
+  //LCD_BeginTransition();
 
   // Restore the screen and handlers based on saved context
   switch (savedCtx) {
@@ -568,6 +583,8 @@ static String runTextInput(const char* title,
                     bool /*mask*/) {
   Serial.printf("[UI] runTextInput: %s | %s | maxLen=%u\n", title, description, maxLen);
 
+  LCD_BeginTransition();
+
   // Configure the existing input instance
   input.setTitle(title ? title : "");
   input.setDescription(description ? description : "");
@@ -601,6 +618,7 @@ static String runTextInput(const char* title,
   }
 
 
+  LCD_BeginTransition();
   menuLoopAuto();
   if (g_ti_canceled) {
     Serial.println("[UI] runTextInput: canceled");
@@ -1121,7 +1139,9 @@ static void MENU_OnSelect(uint8_t idx, const char* label) {
           rebuildSettingsScreen(); return;
         }
         menu.clearScreen(BLACK);
+        
         updateLoading("Deriving key...");
+        LCD_EndTransition();
         String rkey = generate_recovery_key_b64();
       
         std::vector<uint8_t> WnNew;
@@ -1429,6 +1449,7 @@ static void showPrivacyScreen() {
 
 static void buildAndShowMainMenu() {
   Serial.println("[UI] buildAndShowMainMenu");
+  LCD_BeginTransition();
   menu.clearScreen(BLACK);
   menu.setTitle("Password Manager");
   menu.setSubTitle("Categories");
@@ -1451,6 +1472,7 @@ static void buildAndShowMainMenu() {
 
   menu.setMenu(items, count);
   menu.setSelectedIndex(0);
+  LCD_EndTransition();
   g_menuCtx = MenuContext::MainMenu;
   g_menu_done = false;
   menu.setOnSelect(MENU_OnSelect);
@@ -1474,6 +1496,7 @@ static void categoryScreen(size_t cidx) {
   Category& cat = g_vault.categories[cidx];
 
   auto buildMainList = [&](){
+    LCD_BeginTransition();
     menu.clearScreen(BLACK);
     // Safe title copy
     static char tbuf[64];
@@ -1505,6 +1528,7 @@ static void categoryScreen(size_t cidx) {
 
     menu.setMenu(items, count);
     menu.setSelectedIndex(0);
+    LCD_EndTransition();
   };
 
   g_ctx_categoryIndex = cidx;
@@ -1517,6 +1541,7 @@ static void categoryScreen(size_t cidx) {
 
   // Submenu builder (for a single item)
   auto buildPwdSubMenu = [&](size_t pidx) {
+    LCD_BeginTransition();
     menu.clearScreen(BLACK);
 
     // Title: item name safely
@@ -1567,6 +1592,7 @@ static void categoryScreen(size_t cidx) {
     };
     menu.setMenu(pitems, 8);
     menu.setSelectedIndex(0);
+    LCD_EndTransition();
   };
 
   while (!g_menu_done) {
@@ -1601,6 +1627,7 @@ static void categoryScreen(size_t cidx) {
 static uint8_t showUnlockFailedMenu() {
   bool locked = auth_isLockedOut();
 
+  LCD_BeginTransition();
   menu.clearScreen(BLACK);
   menu.setTitle("UNLOCK");
 
@@ -1614,6 +1641,7 @@ static uint8_t showUnlockFailedMenu() {
     static const char* items[] = { "[ Enter Recovery Mode ]" };
     menu.setMenu(items, 1);
   }
+  LCD_EndTransition();
 
   g_unlock_failed_done = false;
   g_unlock_failed_choice = 2;
@@ -1637,6 +1665,7 @@ static uint8_t showUnlockFailedMenu() {
 
 static void settingsMenu() {
   Serial.println("[UI] settingsMenu");
+  LCD_BeginTransition();
   menu.clearScreen(BLACK);
   menu.setTitle("Setting");
   menu.setSubTitle(firmwareVersion);
@@ -1658,6 +1687,7 @@ static void settingsMenu() {
   };
   menu.setMenu(items, 11);
   menu.setSelectedIndex(0);
+  LCD_EndTransition();
   g_menuCtx = MenuContext::Settings;
   g_menu_done = false;
   menu.setOnSelect(MENU_OnSelect);
@@ -1675,6 +1705,7 @@ static void settingsMenu() {
 
 static void settingsPasswordMenu() {
   Serial.println("[UI] settingsPasswordMenu");
+  LCD_BeginTransition();
   menu.clearScreen(BLACK);
   menu.setTitle("Password setting");
   menu.setSubTitle("Edit password setting");
@@ -1687,6 +1718,7 @@ static void settingsPasswordMenu() {
   const char* items[] = { upBuf, loBuf, syBuf, nuBuf, "[ BACK ]" };
   menu.setMenu(items, 5);
   menu.setSelectedIndex(0);
+  LCD_EndTransition();
   g_menuCtx = MenuContext::Settings_Password;
   g_menu_done = false;
   menu.setOnSelect(MENU_OnSelect);
@@ -1703,6 +1735,7 @@ static void settingsPasswordMenu() {
 
 static void settingsPaletteMenu() {
   Serial.println("[UI] settingsPaletteMenu");
+  LCD_BeginTransition();
   menu.clearScreen(BLACK);
   menu.setTitle("Color palette");
   menu.setSubTitle("Choose a theme");
@@ -1722,6 +1755,7 @@ static void settingsPaletteMenu() {
 
   menu.setMenu(items, count);
   menu.setSelectedIndex(g_settings.palette);
+  LCD_EndTransition();
   g_menuCtx = MenuContext::Settings_Palette;
   g_menu_done = false;
   menu.setOnSelect(MENU_OnSelect);

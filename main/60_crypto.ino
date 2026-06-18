@@ -527,6 +527,7 @@ static void showRecoveryKeyMenu(const String& rk_b64) {
   }
   menu.setSelectedIndex(savedSel);
   menu.redrawHeader();
+  LCD_EndTransition();
   g_menuCtx = savedCtx;
 }
 

@@ -312,7 +312,7 @@ void RotaryMarqueeMenu::handleSelect(uint8_t index) {
   // After callback, ensure window is consistent (new menu/items/selection)
   ensureSelectionVisible();
   drawVisibleWindow();
-  LCD_Present();
+  LCD_EndTransition();
 }
 
 void RotaryMarqueeMenu::handleBack() {
@@ -336,7 +336,7 @@ void RotaryMarqueeMenu::handleBack() {
 
   ensureSelectionVisible();
   drawVisibleWindow();
-  LCD_Present();
+  LCD_EndTransition();
 }
 
 // ===== Row (menu items) Marquee =====
@@ -616,6 +616,7 @@ bool RotaryMarqueeMenu::showInfoModal(const char* ttl,
   int8_t         prevSelIdx = selectedIndex;
 
   // Render
+  LCD_BeginTransition();
   LCD_BeginFrame();
   clearScreen(UI_ColorBg());
   setTitle(ttl ? ttl : "");
@@ -623,6 +624,7 @@ bool RotaryMarqueeMenu::showInfoModal(const char* ttl,
   setMenu(itemsBuf, count);
   setSelectedIndex(0);
   LCD_EndFrame();
+  LCD_EndTransition();
 
   bool done = false;
   bool ok   = false;
@@ -675,6 +677,7 @@ bool RotaryMarqueeMenu::showInfoModal(const char* ttl,
   onSelectCb = prevSelect;
   onBackCb   = prevBack;
   selectedIndex = prevSelIdx; // selection index will be reset when caller rebuilds
+  LCD_BeginTransition();
 
   return ok;
 }

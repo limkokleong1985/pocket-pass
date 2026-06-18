@@ -138,7 +138,7 @@ static void check_and_apply_sd_ota_if_present() {
     g_sd.remove(FW_SIG_PATH);
     return;
   }
-
+  LCD_BeginTransition();
   LoadingScope loading("UPDATE", "load firmware ...");
   ok = apply_firmware_update_from_sd(FW_BIN_PATH);
 
