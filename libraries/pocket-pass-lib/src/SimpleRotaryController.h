@@ -53,6 +53,9 @@ public:
   // Set debounce interval (ms) for buttons (default 20)
   void setButtonDebounceMs(uint16_t ms) { _debounceMs = ms; }
 
+  // Minimum time between accepted encoder state transitions (default 700us)
+  void setEncoderTransitionDebounceUs(uint32_t us) { _encoderTransitionDebounceUs = us; }
+
   // Long-press threshold (ms) for UP/DOWN (default 600)
   void setLongPressMs(uint16_t ms) { _longPressMs = ms; }
 
@@ -73,6 +76,8 @@ private:
   int     _count = 0;
   uint8_t _edgesPerDetent = 4;
   bool    _invert = false;
+  uint32_t _encoderTransitionDebounceUs = 700;
+  unsigned long _lastEncoderTransitionUs = 0;
 
   // Turn edge flags
   bool _turnCW = false, _turnCCW = false;

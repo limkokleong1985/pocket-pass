@@ -8,6 +8,7 @@ static const uint8_t BTN_UP = 3;  // Use button to move up
 static const uint8_t BTN_DOWN = 7; // Use button rotaty to move up
 static const uint8_t LCD_ORIENTATION = 3;
 static const uint8_t LCD_BACKLIGHT   = 80;
+static const uint8_t ROTARY_EDGES_PER_DETENT = 4;
 
 // ==== APP setting ====
 static const bool INVERT_INPUT_SELECTION   = true;
@@ -62,7 +63,7 @@ static constexpr const char* UI_PALETTE_KEY = "palette";
 #define EXPORT_JSON_PATH   "/export/data.json"
 #define EXPORT_README_PATH "/export/readme.md"
 
-const char* firmwareVersion = "v1.2.6";
+const char* firmwareVersion = "v1.2.7";
 
 // ECDSA P-256 public key (PEM) for firmware signature verification
 static const char ECDSA_P256_PUBLIC_KEY_PEM[] =

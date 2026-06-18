@@ -754,6 +754,132 @@ static void drawPasscodeScreensaverFrame(uint8_t palette, unsigned long tick) {
       drawString(32, y, hexline, accent, bg, 2, false);
     }
 
+  } else if (strcmp(paletteName, "DRACULA") == 0) {
+    drawString(28, 42, "DRACULA NODE", fg, bg, 2, false);
+    for (uint16_t y = 86; y < 246; y += 24) {
+      uint16_t bite = (uint16_t)(18 + ((tick / 6 + y) % 80));
+      LCD_DrawLine(30, y, (uint16_t)(30 + bite), y, accent);
+      LCD_DrawLine((uint16_t)(30 + bite), y, (uint16_t)(38 + bite), (uint16_t)(y + 8), selBg);
+      LCD_DrawLine((uint16_t)(38 + bite), (uint16_t)(y + 8), (uint16_t)(46 + bite), y, selBg);
+    }
+    drawString(34, 274, "NIGHT MODE LOCKED", selBg, bg, 1, false);
+
+  } else if (strcmp(paletteName, "SOLARIZED") == 0) {
+    drawString(20, 38, "SOLAR GRID", fg, bg, 2, false);
+    const uint16_t sunX = 126;
+    const uint16_t sunY = 102;
+    const uint16_t sunR = (uint16_t)(18 + ((tick / 10) % 8));
+    LCD_FillCircle(sunX, sunY, 18, accent);
+    LCD_DrawCircle(sunX, sunY, sunR, selBg);
+    for (uint16_t y = 150; y < 270; y += 16) {
+      uint16_t width = (uint16_t)(24 + ((tick / 5 + y) % 90));
+      LCD_DrawLine(18, y, (uint16_t)(18 + width), y, fg);
+    }
+    drawString(24, 286, "CHARGE HOLD", accent, bg, 1, false);
+
+  } else if (strcmp(paletteName, "OCEAN") == 0) {
+    drawString(32, 34, "OCEAN DEPTH", fg, bg, 2, false);
+    const uint16_t waveTop = 72;
+    const uint16_t waveBottom = 250;
+    for (uint16_t y = waveTop; y < waveBottom; y += 18) {
+      uint16_t wave = (uint16_t)((tick / 3 + y * 5U) % 30U);
+      for (uint16_t x = 12; x < LCD_Width() - 12; x += 12) {
+        uint16_t crest = (uint16_t)(y + ((x / 12 + wave) % 2 ? 3 : 0));
+        LCD_DrawLine(x, crest, (uint16_t)(x + 8), crest, accent);
+      }
+    }
+    for (uint16_t i = 0; i < 7; ++i) {
+      uint16_t spawnX = (uint16_t)(18 + ((i * 19U + (tick / 9)) % 124U));
+      uint16_t cycle = (uint16_t)((tick / (2U + (i % 3U))) % (waveBottom - waveTop + 40U));
+      int16_t by = (int16_t)waveBottom - (int16_t)cycle;
+      if (by < (int16_t)waveTop) by = (int16_t)(waveBottom - ((waveTop - by) / 2));
+      uint16_t bx = (uint16_t)(spawnX + ((tick / 7 + i * 11U) % 5U));
+      uint16_t r = (uint16_t)(2 + (i % 3U));
+      LCD_DrawCircle(bx, (uint16_t)by, r, selBg);
+      if ((i % 2U) == 0 && by + 8 < (int16_t)waveBottom) {
+        LCD_DrawCircle((uint16_t)(bx + 3), (uint16_t)(by + 8), 1, fg);
+      }
+    }
+    drawString(44, 284, "SEALED", fg, bg, 2, false);
+
+  } else if (strcmp(paletteName, "CYBER") == 0) {
+    drawString(22, 34, "CYBER LINK", fg, bg, 2, false);
+    for (uint16_t y = 74; y < 240; y += 28) {
+      for (uint16_t x = 18; x < 150; x += 24) {
+        uint16_t pulse = (uint16_t)((tick / 4 + x + y) % 14U);
+        LCD_DrawRect((uint16_t)(x + pulse / 3), y, 14, 14, accent);
+        if (((tick / 8) + x + y) % 3 == 0) LCD_FillRect((uint16_t)(x + 4), (uint16_t)(y + 4), 6, 6, selBg);
+      }
+    }
+    drawString(26, 274, "NEURAL PORT LOCK", selBg, bg, 1, false);
+
+  } else if (strcmp(paletteName, "RED_ALERT") == 0) {
+    bool flash = ((tick / 10) % 2) == 0;
+    LCD_DrawRect(10, 30, LCD_Width() - 20, LCD_Height() - 60, flash ? fg : accent);
+    LCD_DrawRect(14, 34, LCD_Width() - 28, LCD_Height() - 68, flash ? accent : fg);
+    drawString(24, 110, "RED ALERT", flash ? selBg : fg, bg, 3, false);
+    drawString(34, 156, "VAULT LOCKDOWN", accent, bg, 2, false);
+    drawString(42, 214, "AUTH REQUIRED", fg, bg, 2, false);
+
+  } else if (strcmp(paletteName, "PAPER") == 0) {
+    drawString(30, 34, "ARCHIVE NOTE", fg, bg, 2, false);
+    for (uint16_t y = 84; y < 258; y += 18) {
+      uint16_t len = (uint16_t)(90 + ((tick / 9 + y * 3U) % 36U));
+      LCD_DrawLine(20, y, (uint16_t)(20 + len), y, accent);
+    }
+    LCD_DrawLine(34, 76, 34, 260, selBg);
+    drawString(32, 280, "vault locked", fg, bg, 2, false);
+
+  } else if (strcmp(paletteName, "SEPIA") == 0) {
+    drawString(24, 34, "SEPIA LOG", fg, bg, 2, false);
+    for (uint16_t i = 0; i < 8; ++i) {
+      uint16_t x = (uint16_t)(20 + i * 16);
+      uint16_t h = (uint16_t)(40 + ((tick / 5 + i * 11U) % 90U));
+      LCD_FillRect(x, (uint16_t)(220 - h), 10, h, accent);
+    }
+    drawString(24, 250, "RECORD SEALED", selBg, bg, 2, false);
+
+  } else if (strcmp(paletteName, "SAGE") == 0) {
+    drawString(30, 34, "SAGE FIELD", fg, bg, 2, false);
+    for (uint16_t y = 214; y < 252; y += 10) {
+      LCD_DrawLine(10, y, LCD_Width() - 12, y, accent);
+    }
+    for (uint16_t i = 0; i < 9; ++i) {
+      uint16_t baseX = (uint16_t)(14 + i * 16);
+      int16_t sway = (int16_t)((tick / 6 + i * 9U) % 14U) - 7;
+      uint16_t tipX = (uint16_t)((int16_t)baseX + sway);
+      uint16_t tipY = (uint16_t)(156 + (i % 3U) * 8U);
+      LCD_DrawLine(baseX, 238, tipX, tipY, accent);
+      LCD_DrawLine(tipX, (uint16_t)(tipY + 24), (uint16_t)(tipX + 8), (uint16_t)(tipY + 14), selBg);
+      LCD_DrawLine(tipX, (uint16_t)(tipY + 10), (uint16_t)(tipX - 8), tipY, selBg);
+      if ((i % 3U) != 1U) {
+        LCD_DrawLine((uint16_t)(tipX + 1), (uint16_t)(tipY - 6), (uint16_t)(tipX + 5), (uint16_t)(tipY - 12), fg);
+        LCD_DrawLine((uint16_t)(tipX + 5), (uint16_t)(tipY - 12), (uint16_t)(tipX + 9), (uint16_t)(tipY - 6), fg);
+        LCD_DrawLine((uint16_t)(tipX + 9), (uint16_t)(tipY - 6), (uint16_t)(tipX + 5), tipY, fg);
+        LCD_DrawLine((uint16_t)(tipX + 5), tipY, (uint16_t)(tipX + 1), (uint16_t)(tipY - 6), fg);
+        LCD_FillCircle((uint16_t)(tipX + 5), (uint16_t)(tipY - 6), 1, accent);
+      }
+    }
+    for (uint16_t i = 0; i < 5; ++i) {
+      uint16_t seedX = (uint16_t)(18 + ((tick / 5 + i * 27U) % 118U));
+      uint16_t seedY = (uint16_t)(110 + ((tick / 7 + i * 19U) % 48U));
+      LCD_DrawPixel(seedX, seedY, fg);
+      LCD_DrawPixel((uint16_t)(seedX + 2), (uint16_t)(seedY + 1), selBg);
+    }
+    drawString(32, 276, "QUIET LOCK", fg, bg, 2, false);
+
+  } else if (strcmp(paletteName, "LILAC") == 0) {
+    drawString(34, 34, "LILAC DREAM", fg, bg, 2, false);
+    for (uint16_t i = 0; i < 6; ++i) {
+      uint16_t cx = (uint16_t)(30 + i * 20);
+      uint16_t cy = (uint16_t)(120 + ((tick / 8 + i * 9U) % 36U));
+      LCD_DrawCircle(cx, cy, 10, accent);
+      LCD_DrawCircle((uint16_t)(cx + 8), cy, 10, accent);
+      LCD_DrawCircle((uint16_t)(cx + 4), (uint16_t)(cy - 8), 10, selBg);
+      LCD_FillCircle((uint16_t)(cx + 4), (uint16_t)(cy + 6), 3, fg);
+    }
+    drawString(44, 278, "SLEEP LOCK", selBg, bg, 2, false);
+
   } else {
     uint16_t radius = (uint16_t)(18 + ((tick / 4) % 24));
     LCD_DrawCircle(LCD_Width() / 2, LCD_Height() / 2, radius, fg);

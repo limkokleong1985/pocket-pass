@@ -24,6 +24,7 @@ void SimpleRotaryController::begin(uint8_t pinA, uint8_t pinB, uint8_t btnA, uin
   uint8_t a = (uint8_t)digitalRead(_pinA);
   uint8_t b = (uint8_t)digitalRead(_pinB);
   _lastState = (a << 1) | b;
+  _lastEncoderTransitionUs = micros();
 
   _stepAccum = 0;
   _count = 0;
@@ -114,20 +115,26 @@ void SimpleRotaryController::begin(uint8_t pinA, uint8_t pinB, uint8_t btnA, uin
 void SimpleRotaryController::update() {
   // 1) Encoder decode
   uint8_t curr = readAB();
-  uint8_t idx = (uint8_t)((_lastState << 2) | curr);
-  int8_t step = quadTable[idx];
+  if (curr != _lastState) {
+    unsigned long nowUs = micros();
+    if ((unsigned long)(nowUs - _lastEncoderTransitionUs) >= _encoderTransitionDebounceUs) {
+      uint8_t idx = (uint8_t)((_lastState << 2) | curr);
+      int8_t step = quadTable[idx];
+      _lastState = curr;
+      _lastEncoderTransitionUs = nowUs;
 
-  if (step != 0) {
-    _lastState = curr;
-    if (_invert) step = -step;
-    _stepAccum += step;
-    const int E = (int)_edgesPerDetent;
-    if (_stepAccum >= E) {
-      _stepAccum -= E;
-      applyDetentStep(+1);
-    } else if (_stepAccum <= -E) {
-      _stepAccum += E;
-      applyDetentStep(-1);
+      if (step != 0) {
+        if (_invert) step = -step;
+        _stepAccum += step;
+        const int E = (int)_edgesPerDetent;
+        if (_stepAccum >= E) {
+          _stepAccum -= E;
+          applyDetentStep(+1);
+        } else if (_stepAccum <= -E) {
+          _stepAccum += E;
+          applyDetentStep(-1);
+        }
+      }
     }
   }
 
