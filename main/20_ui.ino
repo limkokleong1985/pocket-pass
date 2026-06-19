@@ -583,7 +583,8 @@ static String runTextInput(const char* title,
                     bool /*mask*/) {
   Serial.printf("[UI] runTextInput: %s | %s | maxLen=%u\n", title, description, maxLen);
 
-  LCD_BeginTransition();
+  // TextInputUI::begin() already owns the screen transition.
+  // Starting another one here causes a double animation on entry.
 
   // Configure the existing input instance
   input.setTitle(title ? title : "");
@@ -618,8 +619,6 @@ static String runTextInput(const char* title,
   }
 
 
-  LCD_BeginTransition();
-  menuLoopAuto();
   if (g_ti_canceled) {
     Serial.println("[UI] runTextInput: canceled");
     
@@ -955,6 +954,7 @@ static void MENU_OnSelect(uint8_t idx, const char* label) {
       }
 
       String Ls(label ? label : "");
+
       if (Ls == "[ ADD PASSWORD ]") {
         addPasswordToCategory(g_ctx_categoryIndex);
         refreshDecryptedItemNames();

@@ -698,8 +698,8 @@ static void runCrtTransition() {
   const uint16_t bg = UI_ColorBg();
   const uint16_t lineColor = UI_ColorFg();
   const uint16_t center = g_height / 2U;
-  const uint8_t steps = 30;
-  const uint8_t frameDelayMs = 2;
+  const uint8_t steps = 20;
+  const uint8_t frameDelayMs = 1;
   const uint16_t lineH = 5;
   const uint16_t expandLineH = (uint16_t)(lineH + 2U);
 

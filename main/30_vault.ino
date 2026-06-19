@@ -189,7 +189,9 @@ static void addPasswordToCategory(size_t cidx) {
       }
       break;
     }
+    
   }
+  LCD_Clear(UI_ColorBg());
   
 
   PasswordItem it;
