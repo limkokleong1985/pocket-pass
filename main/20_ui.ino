@@ -361,7 +361,6 @@ static void restoreFromReturnState();
 static void showArchivesForItem(Category& cat, size_t pwdIdx) {
   PasswordItem& it = cat.items[pwdIdx];
   const auto& hist = it.pw_history;
-
   if (hist.empty()) {
     waitForButtonB("Info", "No archived passwords", "OK");
     restoreFromReturnState();
@@ -446,10 +445,16 @@ static void showArchivesForItem(Category& cat, size_t pwdIdx) {
     return String(items[idx]);
   };
 
+  auto renderArchiveMenu = [&](size_t posIdx) {
+    LCD_BeginTransition();
+    rebuildArchiveMenu(posIdx);
+    LCD_EndTransition();
+  };
+
   pinMode(BTN_SELECT, INPUT_PULLUP);
   pinMode(BTN_BACK, INPUT_PULLUP);
 
-  rebuildArchiveMenu(pos);
+  renderArchiveMenu(pos);
 
   // Simple polling loop for Select/Back
   int lastB = digitalRead(BTN_SELECT);
@@ -485,7 +490,7 @@ static void showArchivesForItem(Category& cat, size_t pwdIdx) {
       } else if (L == "[ BACK ]") {
         exitArchive = true;
       }
-      if (!exitArchive) rebuildArchiveMenu(pos);
+      if (!exitArchive) renderArchiveMenu(pos);
     }
     lastB = b;
 
@@ -506,23 +511,78 @@ static void showArchivesForItem(Category& cat, size_t pwdIdx) {
   restoreFromReturnState();
 }
 
+static bool g_uiNeedsRender = true;
+static UiState g_uiRenderedState = UiState::Locked;
+static MenuContext g_uiRenderedMenuCtx = MenuContext::None;
+static size_t g_uiRenderedCategory = SIZE_MAX;
+static size_t g_uiRenderedPassword = SIZE_MAX;
+
+static void uiInvalidate() {
+  g_uiNeedsRender = true;
+}
+
+static void uiMarkRendered() {
+  g_uiNeedsRender = false;
+  g_uiRenderedState = g_state;
+  g_uiRenderedMenuCtx = g_menuCtx;
+  g_uiRenderedCategory = g_activeCategory;
+  g_uiRenderedPassword = g_activePassword;
+}
+
+static bool uiRenderStateChanged() {
+  return g_uiNeedsRender ||
+         g_uiRenderedState != g_state ||
+         g_uiRenderedMenuCtx != g_menuCtx ||
+         g_uiRenderedCategory != g_activeCategory ||
+         g_uiRenderedPassword != g_activePassword;
+}
+
+static void buildCategoryMainScreenUI(size_t cidx);
+static void buildCategoryPasswordScreenUI(size_t cidx, size_t pidx);
+static void uiRenderActiveScreen();
+
+static void uiGoToMainMenu() {
+  g_state = UiState::MainMenu;
+  g_activePassword = SIZE_MAX;
+  uiInvalidate();
+}
+
+static void uiGoToCategory(size_t cidx) {
+  g_activeCategory = cidx;
+  g_activePassword = SIZE_MAX;
+  g_state = UiState::CategoryScreen;
+  uiInvalidate();
+}
+
+static void uiOpenPasswordDetails(size_t cidx, size_t pidx) {
+  g_activeCategory = cidx;
+  g_activePassword = pidx;
+  g_state = UiState::CategoryScreen;
+  uiInvalidate();
+}
+
+static void uiGoToSettings() {
+  g_state = UiState::Settings;
+  uiInvalidate();
+}
+
+static void uiGoToSettingsPassword() {
+  g_state = UiState::Settings_Password;
+  uiInvalidate();
+}
+
+static void uiGoToSettingsPalette() {
+  g_state = UiState::Settings_Palette;
+  uiInvalidate();
+}
+
 static void rebuildSettingsScreen() {
-  // Reattach default handlers first
   menu.setOnSelect(MENU_OnSelect);
   menu.setOnBack(MENU_OnBack);
-
-  // Reset context and selection
   g_menuCtx = MenuContext::Settings;
   menu.setSelectedIndex(0);
-
-  // Ensure state is Settings and menu loop will run
-  g_state = UiState::Settings;
-
-  // Important: set done=false before re-entering the loop
-  g_menu_done = false;
-
-  // Re-enter Settings screen immediately. This function will draw title/subtitle/menu and loop.
-  settingsMenu();
+  uiGoToSettings();
+  uiRenderActiveScreen();
 }
 
 static void restoreFromReturnState() {
@@ -532,44 +592,42 @@ static void restoreFromReturnState() {
 
   switch (g_returnState.ctx) {
     case MenuContext::CategoryScreen_PwdSub: {
+      size_t reIdx = SIZE_MAX;
       if (g_ctx_categoryIndex < g_vault.categories.size()) {
         Category& cat = g_vault.categories[g_ctx_categoryIndex];
-        size_t reIdx = SIZE_MAX;
         if (g_returnState.itemKey.length()) {
           for (size_t i = 0; i < cat.items.size(); ++i) {
             if (cat.items[i].id == g_returnState.itemKey) { reIdx = i; break; }
           }
         }
-        if (reIdx != SIZE_MAX) {
-          g_activePassword = reIdx;  // re-open that item when we re-enter
-        } else {
-          g_activePassword = SIZE_MAX; // item moved/deleted -> show main list
-        }
       }
-      g_state = UiState::CategoryScreen;
-      g_menu_exitPwdMenu = true;
+      if (reIdx != SIZE_MAX) uiOpenPasswordDetails(g_ctx_categoryIndex, reIdx);
+      else uiGoToCategory(g_ctx_categoryIndex);
       break;
     }
 
-    case MenuContext::CategoryScreen_Main: {
-      g_state = UiState::CategoryScreen;
-      g_menu_done = true;
+    case MenuContext::CategoryScreen_Main:
+      uiGoToCategory(g_activeCategory);
       break;
-    }
 
     case MenuContext::Settings:
-      g_state = UiState::Settings;
-      g_menu_done = true;
+      uiGoToSettings();
       break;
 
     case MenuContext::Settings_Password:
-      g_state = UiState::Settings_Password;
-      g_menu_done = true;
+      uiGoToSettingsPassword();
       break;
 
-    default: break;
+    case MenuContext::Settings_Palette:
+      uiGoToSettingsPalette();
+      break;
+
+    default:
+      break;
   }
   clearReturnState();
+  uiInvalidate();
+  uiRenderActiveScreen();
 }
 
 TextInputUI input("","", 3, TextInputUI::InputMode::STANDARD);
@@ -925,23 +983,20 @@ static void MENU_OnSelect(uint8_t idx, const char* label) {
   switch (g_menuCtx) {
     case MenuContext::MainMenu: {
       if (idx < g_vault.categories.size()) {
-        g_activeCategory = idx;
-        g_state = UiState::CategoryScreen;
-        g_menu_done = true;
+        uiGoToCategory(idx);
       } else {
         if (L == "[ ADD CATEGORY ]") {
           addCategory();
         } else if (L == "[ MAX CATEGORIES REACHED ]") {
           waitForButtonB("Limit Reached", "Max categories is 60", "OK");
         } else if (L == "[ SETTING ]") {
-          g_state = UiState::Settings;
-          g_menu_done = true;
+          uiGoToSettings();
         }
       }
     } break;
 
     case MenuContext::CategoryScreen_Main: {
-      if (g_ctx_categoryIndex >= g_vault.categories.size()) { g_menu_done = true; break; }
+      if (g_ctx_categoryIndex >= g_vault.categories.size()) { uiGoToMainMenu(); break; }
       Category& cat = g_vault.categories[g_ctx_categoryIndex];
 
       const size_t n_items = cat.items.size();
@@ -949,15 +1004,20 @@ static void MENU_OnSelect(uint8_t idx, const char* label) {
 
       // If clicked on a real item
       if (sel < n_items) {
-        g_activePassword = sel;
+        uiOpenPasswordDetails(g_ctx_categoryIndex, sel);
         break;
       }
 
       String Ls(label ? label : "");
 
       if (Ls == "[ ADD PASSWORD ]") {
-        addPasswordToCategory(g_ctx_categoryIndex);
-        refreshDecryptedItemNames();
+        size_t newPwdIdx = SIZE_MAX;
+        if (addPasswordToCategory(g_ctx_categoryIndex, newPwdIdx)) {
+          uiOpenPasswordDetails(g_ctx_categoryIndex, newPwdIdx);
+        } else {
+          uiGoToCategory(g_ctx_categoryIndex);
+        }
+        uiRenderActiveScreen();
       } else if (Ls == "[ MAX PASSWORDS REACHED ]") {
         waitForButtonB("Limit Reached", "Max passwords is 60", "OK");
       } else if (Ls == "[ EDIT CATEGORY ]") {
@@ -965,8 +1025,7 @@ static void MENU_OnSelect(uint8_t idx, const char* label) {
       } else if (Ls == "[ DELETE CATEGORY ]") {
         deleteCategoryIfEmpty(g_ctx_categoryIndex);
       } else if (Ls == "[ BACK ]") {
-        g_state = UiState::MainMenu;
-        g_menu_done = true;
+        uiGoToMainMenu();
       } else {
         Serial.printf("[UI] CategoryScreen_Main: Unknown label at idx=%u: %s\n",
                     (unsigned)sel, Ls.c_str());
@@ -974,10 +1033,10 @@ static void MENU_OnSelect(uint8_t idx, const char* label) {
     } break;
 
     case MenuContext::CategoryScreen_PwdSub: {
-      if (g_ctx_categoryIndex >= g_vault.categories.size()) { g_menu_exitPwdMenu = true; break; }
+      if (g_ctx_categoryIndex >= g_vault.categories.size()) { uiGoToMainMenu(); break; }
       Category& cat = g_vault.categories[g_ctx_categoryIndex];
       size_t pwdIdx = g_ctx_passwordIndex;
-      if (pwdIdx >= cat.items.size()) { g_menu_exitPwdMenu = true; break; }
+      if (pwdIdx >= cat.items.size()) { uiGoToCategory(g_ctx_categoryIndex); break; }
 
       String key; size_t cI, pI;
       if (getCurrentAccountKey(key, cI, pI)) {
@@ -1005,51 +1064,10 @@ static void MENU_OnSelect(uint8_t idx, const char* label) {
           restoreFromReturnState();
         }
       } else if (L == "[ ROTATE PASSWORD ]") {
-        PwGenMode mode = promptPwGenMode("Rotate Mode");
-        if (mode == PwGenMode::Cancel) {
-          restoreFromReturnState();
-          break;
+        if (rotatePasswordItem(g_ctx_categoryIndex, pwdIdx)) {
+          waitForButtonB("Info", "Password rotated", "OK");
         }
-      
-        String newpw;
-        if (mode == PwGenMode::Auto) {
-          newpw = generatePassword(g_settings);
-        } else {
-          newpw = runTextInput("Manual Password", "Enter password", 64, TextInputUI::InputMode::STANDARD, false);
-          newpw.trim();
-          if (newpw.length() == 0) {
-            restoreFromReturnState();
-            break;
-          }
-        }
-      
-        PasswordItem& it = cat.items[pwdIdx];
-        PasswordVersion oldv;
-        bool hadOld = false;
-        if (it.pw_ct_b64.length() && it.pw_nonce_b64.length()) {
-          oldv.pw_ct_b64 = it.pw_ct_b64;
-          oldv.pw_nonce_b64 = it.pw_nonce_b64;
-          oldv.ts = millis();
-          hadOld = true;
-        }
-        String new_ct_b64, new_nonce_b64;
-        if (!encrypt_password_only_for_item(it.id, newpw, new_ct_b64, new_nonce_b64)) {
-          waitForButtonB("Error", "Rotate failed", "OK");
-          restoreFromReturnState();
-        } else {
-          if (!db_update_item_password(it.id, new_ct_b64, new_nonce_b64, hadOld ? &oldv : nullptr)) {
-            waitForButtonB("Error", "DB update failed", "OK");
-            restoreFromReturnState();
-          } else {
-            it.pw_ct_b64 = new_ct_b64;
-            it.pw_nonce_b64 = new_nonce_b64;
-            if (hadOld) it.pw_history.push_back(oldv);
-            waitForButtonB("Info", "Password rotated", "OK");
-            restoreFromReturnState();
-          }
-        }
-        for (size_t i = 0; i < newpw.length(); ++i) newpw.setCharAt(i, 0);
-        newpw = "";
+        restoreFromReturnState();
       } else if (L == "[ SHOW ARCHIVES ]") {
         showArchivesForItem(cat, pwdIdx);
       } else if (L == "[ MOVE TO CATEGORY ]") {
@@ -1068,7 +1086,7 @@ static void MENU_OnSelect(uint8_t idx, const char* label) {
           break;
         }
         waitForButtonB("Info", "Moved to destination", "OK");
-        g_menu_exitPwdMenu = true;
+        uiGoToCategory(g_ctx_categoryIndex);
       } else if (L == "[ EDIT NAME ]") {
         editPasswordName(g_ctx_categoryIndex, pwdIdx);
         refreshDecryptedItemNames();
@@ -1079,13 +1097,13 @@ static void MENU_OnSelect(uint8_t idx, const char* label) {
         confirm.trim();
         if (confirm == "DEL") {
           deletePassword(g_ctx_categoryIndex, pwdIdx);
-          g_menu_exitPwdMenu = true; // item removed; exit submenu
+          uiGoToCategory(g_ctx_categoryIndex);
           waitForButtonB("Info", "Deleted", "OK");
         } else {
           restoreFromReturnState();
         }
       } else {
-        g_menu_exitPwdMenu = true;
+        uiGoToCategory(g_ctx_categoryIndex);
       }
     } break;
 
@@ -1093,11 +1111,9 @@ static void MENU_OnSelect(uint8_t idx, const char* label) {
       setReturnState(MenuContext::Settings, menu.getSelectedIndex());
     
       if (L.startsWith("[ PASSWORD SETTING ]")) {
-        g_state = UiState::Settings_Password;
-        g_menu_done = true;
+        uiGoToSettingsPassword();
       } else if (L.startsWith("[ PALETTE ")) {
-        g_state = UiState::Settings_Palette;
-        g_menu_done = true;
+        uiGoToSettingsPalette();
       } else if (L == "[ IMPORT ]") {
         // New: prepare /import + template and reboot into MSC mode
         settingsImportExcel();
@@ -1220,8 +1236,7 @@ static void MENU_OnSelect(uint8_t idx, const char* label) {
         showCreditsMenu();
         rebuildSettingsScreen();
       } else if (L == "[ BACK ]") {
-        g_state = UiState::MainMenu;
-        g_menu_done = true;
+        uiGoToMainMenu();
       }
     } break;
 
@@ -1250,8 +1265,7 @@ static void MENU_OnSelect(uint8_t idx, const char* label) {
         changed = true;
       } else if (L == "[ BACK ]") {
         saveConfig();
-        g_state = UiState::Settings;
-        g_menu_done = true;
+        uiGoToSettings();
         break;
       }
 
@@ -1265,8 +1279,7 @@ static void MENU_OnSelect(uint8_t idx, const char* label) {
 
     case MenuContext::Settings_Palette: {
       if (L == "[ BACK ]") {
-        g_state = UiState::Settings;
-        g_menu_done = true;
+        uiGoToSettings();
         break;
       }
       if (idx < UI_PaletteCount()) {
@@ -1274,8 +1287,7 @@ static void MENU_OnSelect(uint8_t idx, const char* label) {
         UI_SetPalette(idx);
         saveConfig();
         waitForButtonB("Info", "Palette saved", "OK");
-        g_state = UiState::Settings_Palette;
-        g_menu_done = true;
+        uiGoToSettingsPalette();
         break;
       }
     } break;
@@ -1292,27 +1304,27 @@ static void MENU_OnBack() {
     break;
 
     case MenuContext::CategoryScreen_Main:
-      g_state = UiState::MainMenu; g_menu_done = true;
+      uiGoToMainMenu();
     break;
 
     case MenuContext::CategoryScreen_PwdSub:
-      g_menu_exitPwdMenu = true;
+      uiGoToCategory(g_ctx_categoryIndex);
     break;
 
     case MenuContext::Settings:
-      g_state = UiState::MainMenu; g_menu_done = true;
+      uiGoToMainMenu();
     break;
 
     case MenuContext::Settings_Password:
-      g_state = UiState::Settings; g_menu_done = true;
+      uiGoToSettings();
     break;
 
     case MenuContext::Settings_Palette:
-      g_state = UiState::Settings; g_menu_done = true;
+      uiGoToSettings();
     break;
 
     default:
-      g_menu_done = true;
+      uiInvalidate();
     break;
   }
 }
@@ -1447,8 +1459,7 @@ static void showPrivacyScreen() {
   menu.showInfoModal(title, subtitle, content, "[ BACK ]", 21, false);
 }
 
-static void buildAndShowMainMenu() {
-  Serial.println("[UI] buildAndShowMainMenu");
+static void buildMainMenuScreenUI() {
   LCD_BeginTransition();
   menu.clearScreen(BLACK);
   menu.setTitle("Password Manager");
@@ -1456,18 +1467,13 @@ static void buildAndShowMainMenu() {
 
   static const char* items[64];
   uint8_t count = 0;
-
   size_t toShow = min(g_vault.categories.size(), MAX_CATEGORIES);
   for (size_t i = 0; i < toShow && count < 64; ++i) {
     items[count++] = g_vault.categories[i].name.c_str();
   }
 
-  if (g_vault.categories.size() < MAX_CATEGORIES) {
-    items[count++] = "[ ADD CATEGORY ]";
-  } else {
-    items[count++] = "[ MAX CATEGORIES REACHED ]";
-  }
-
+  if (g_vault.categories.size() < MAX_CATEGORIES) items[count++] = "[ ADD CATEGORY ]";
+  else items[count++] = "[ MAX CATEGORIES REACHED ]";
   items[count++] = "[ SETTING ]";
 
   menu.setMenu(items, count);
@@ -1477,151 +1483,246 @@ static void buildAndShowMainMenu() {
   g_menu_done = false;
   menu.setOnSelect(MENU_OnSelect);
   menu.setOnBack(MENU_OnBack);
-
-  while (!g_menu_done) menuLoopAuto();
-
-  menu.setOnSelect(nullptr);
-  menu.setOnBack(nullptr);
-
-  if (g_crypto.unlocked && g_state == UiState::CategoryScreen) {
-    categoryScreen(g_activeCategory);
-  } else if (g_crypto.unlocked && g_state == UiState::Settings) {
-    settingsMenu();
-  }
 }
 
-static void categoryScreen(size_t cidx) {
-  Serial.printf("[UI] categoryScreen cidx=%u\n", (unsigned)cidx);
-  if (cidx >= g_vault.categories.size()) { buildAndShowMainMenu(); return; }
+static void buildCategoryMainScreenUI(size_t cidx) {
+  if (cidx >= g_vault.categories.size()) {
+    g_state = UiState::MainMenu;
+    g_activePassword = SIZE_MAX;
+    buildMainMenuScreenUI();
+    uiMarkRendered();
+    return;
+  }
+
   Category& cat = g_vault.categories[cidx];
-
-  auto buildMainList = [&](){
-    LCD_BeginTransition();
-    menu.clearScreen(BLACK);
-    // Safe title copy
-    static char tbuf[64];
-    {
-      size_t n = min(sizeof(tbuf) - 1, (size_t)cat.name.length());
-      memcpy(tbuf, cat.name.c_str(), n);
-      tbuf[n] = 0;
-    }
-    menu.setTitle(tbuf);
-    menu.setSubTitle("List Of Passwords");
-
-    static const char* items[64];
-    uint8_t count = 0;
-
-    const size_t n_items = min(cat.item_names_decrypted.size(), (size_t)MAX_PASSWORDS_PER_CATEGORY);
-    for (size_t i = 0; i < n_items && count < 64; ++i) {
-      items[count++] = cat.item_names_decrypted[i].c_str();
-    }
-
-    if (cat.items.size() < MAX_PASSWORDS_PER_CATEGORY) {
-      items[count++] = "[ ADD PASSWORD ]";
-    } else {
-      items[count++] = "[ MAX PASSWORDS REACHED ]";
-    }
-
-    items[count++] = "[ EDIT CATEGORY ]";
-    if (cat.items.empty()) items[count++] = "[ DELETE CATEGORY ]";
-    items[count++] = "[ BACK ]";
-
-    menu.setMenu(items, count);
-    menu.setSelectedIndex(0);
-    LCD_EndTransition();
-  };
-
   g_ctx_categoryIndex = cidx;
   g_menuCtx = MenuContext::CategoryScreen_Main;
   g_menu_done = false;
 
-  buildMainList();
+  LCD_BeginTransition();
+  menu.clearScreen(BLACK);
+  static char tbuf[64];
+  size_t n = min(sizeof(tbuf) - 1, (size_t)cat.name.length());
+  memcpy(tbuf, cat.name.c_str(), n);
+  tbuf[n] = 0;
+  menu.setTitle(tbuf);
+  menu.setSubTitle("List Of Passwords");
+
+  static const char* items[64];
+  uint8_t count = 0;
+  const size_t n_items = min(cat.item_names_decrypted.size(), (size_t)MAX_PASSWORDS_PER_CATEGORY);
+  for (size_t i = 0; i < n_items && count < 64; ++i) items[count++] = cat.item_names_decrypted[i].c_str();
+  if (cat.items.size() < MAX_PASSWORDS_PER_CATEGORY) items[count++] = "[ ADD PASSWORD ]";
+  else items[count++] = "[ MAX PASSWORDS REACHED ]";
+  items[count++] = "[ EDIT CATEGORY ]";
+  if (cat.items.empty()) items[count++] = "[ DELETE CATEGORY ]";
+  items[count++] = "[ BACK ]";
+
+  menu.setMenu(items, count);
+  menu.setSelectedIndex(0);
+  LCD_EndTransition();
   menu.setOnSelect(MENU_OnSelect);
   menu.setOnBack(MENU_OnBack);
+}
 
-  // Submenu builder (for a single item)
-  auto buildPwdSubMenu = [&](size_t pidx) {
-    LCD_BeginTransition();
-    menu.clearScreen(BLACK);
+static void buildCategoryPasswordScreenUI(size_t cidx, size_t pidx) {
+  if (cidx >= g_vault.categories.size()) {
+    g_state = UiState::MainMenu;
+    g_activePassword = SIZE_MAX;
+    buildMainMenuScreenUI();
+    uiMarkRendered();
+    return;
+  }
+  Category& cat = g_vault.categories[cidx];
+  if (pidx >= cat.items.size()) {
+    g_activePassword = SIZE_MAX;
+    buildCategoryMainScreenUI(cidx);
+    uiMarkRendered();
+    return;
+  }
 
-    // Title: item name safely
-    static char tbuf[64];
-    if (pidx < cat.item_names_decrypted.size()) {
-      const String& name = cat.item_names_decrypted[pidx];
-      size_t n = min(sizeof(tbuf) - 1, (size_t)name.length());
-      memcpy(tbuf, name.c_str(), n);
-      tbuf[n] = 0;
-    } else {
-      strncpy(tbuf, "(item)", sizeof(tbuf) - 1);
-      tbuf[sizeof(tbuf) - 1] = 0;
-    }
-    menu.setTitle(tbuf);
+  g_ctx_categoryIndex = cidx;
+  g_ctx_passwordIndex = pidx;
+  g_menuCtx = MenuContext::CategoryScreen_PwdSub;
 
-    // Subtitle: masked password preview using fixed buffer
-    static char sbuf[160];
-    {
-      String pw;
-      if (pidx < cat.items.size() && decrypt_password(cat.items[pidx], cat.items[pidx].id, pw)) {
-        size_t total = pw.length();
-        size_t n_copy = min((size_t)4, total);
-        size_t pos = 0;
-        for (; pos < n_copy && pos < sizeof(sbuf) - 1; ++pos) sbuf[pos] = pw[(int)pos];
-        size_t remain = total > n_copy ? total - n_copy : 0;
-        size_t to_mask = min(remain, sizeof(sbuf) - 1 - pos);
-        for (size_t i = 0; i < to_mask; ++i) sbuf[pos++] = '*';
-        sbuf[pos] = 0;
+  LCD_BeginTransition();
+  menu.clearScreen(BLACK);
 
-        for (size_t i = 0; i < pw.length(); ++i) pw.setCharAt(i, 0);
-        pw = "";
-      } else {
-        strncpy(sbuf, "<decrypt err>", sizeof(sbuf) - 1);
-        sbuf[sizeof(sbuf) - 1] = 0;
-      }
-      menu.setSubTitle(sbuf);
-    }
+  static char tbuf[64];
+  if (pidx < cat.item_names_decrypted.size()) {
+    const String& name = cat.item_names_decrypted[pidx];
+    size_t n = min(sizeof(tbuf) - 1, (size_t)name.length());
+    memcpy(tbuf, name.c_str(), n);
+    tbuf[n] = 0;
+  } else {
+    strncpy(tbuf, "(item)", sizeof(tbuf) - 1);
+    tbuf[sizeof(tbuf) - 1] = 0;
+  }
+  menu.setTitle(tbuf);
 
-    static const char* pitems[8] = {
-      "[ SEND PASSWORD ]",
-      "[ SHOW PASSWORD ]",
-      "[ ROTATE PASSWORD ]",
-      "[ SHOW ARCHIVES ]",
-      "[ EDIT NAME ]",
-      "[ MOVE TO CATEGORY ]",
-      "[ DELETE ]",
-      "[ BACK ]"
-    };
-    menu.setMenu(pitems, 8);
-    menu.setSelectedIndex(0);
-    LCD_EndTransition();
+  static char sbuf[160];
+  String pw;
+  if (decrypt_password(cat.items[pidx], cat.items[pidx].id, pw)) {
+    size_t total = pw.length();
+    size_t n_copy = min((size_t)4, total);
+    size_t pos = 0;
+    for (; pos < n_copy && pos < sizeof(sbuf) - 1; ++pos) sbuf[pos] = pw[(int)pos];
+    size_t remain = total > n_copy ? total - n_copy : 0;
+    size_t to_mask = min(remain, sizeof(sbuf) - 1 - pos);
+    for (size_t i = 0; i < to_mask; ++i) sbuf[pos++] = '*';
+    sbuf[pos] = 0;
+    for (size_t i = 0; i < pw.length(); ++i) pw.setCharAt(i, 0);
+    pw = "";
+  } else {
+    strncpy(sbuf, "<decrypt err>", sizeof(sbuf) - 1);
+    sbuf[sizeof(sbuf) - 1] = 0;
+  }
+  menu.setSubTitle(sbuf);
+
+  static const char* pitems[8] = {
+    "[ SEND PASSWORD ]",
+    "[ SHOW PASSWORD ]",
+    "[ ROTATE PASSWORD ]",
+    "[ SHOW ARCHIVES ]",
+    "[ EDIT NAME ]",
+    "[ MOVE TO CATEGORY ]",
+    "[ DELETE ]",
+    "[ BACK ]"
   };
+  menu.setMenu(pitems, 8);
+  menu.setSelectedIndex(0);
+  LCD_EndTransition();
+  menu.setOnSelect(MENU_OnSelect);
+  menu.setOnBack(MENU_OnBack);
+}
 
-  while (!g_menu_done) {
-    if (g_activePassword < cat.items.size()) {
-      g_ctx_passwordIndex = g_activePassword;
-      g_menuCtx = MenuContext::CategoryScreen_PwdSub;
+static void buildSettingsMenuUI() {
+  LCD_BeginTransition();
+  menu.clearScreen(BLACK);
+  menu.setTitle("Setting");
+  menu.setSubTitle(firmwareVersion);
 
-      buildPwdSubMenu(g_activePassword);
+  static char paletteBuf[32];
+  snprintf(paletteBuf, sizeof(paletteBuf), "[ PALETTE %s ]", UI_PaletteName(g_settings.palette));
+  static const char* items[11];
+  items[0] = "[ PASSWORD SETTING ]";
+  items[1] = paletteBuf;
+  items[2] = "[ IMPORT ]";
+  items[3] = "[ EXPORT ]";
+  items[4] = "[ UPDATE SECURITY ]";
+  items[5] = "[ ACCESS SDCARD ]";
+  items[6] = "[ ABOUT ]";
+  items[7] = "[ LICENSE ]";
+  items[8] = "[ PRIVACY ]";
+  items[9] = "[ CREDITS ]";
+  items[10] = "[ BACK ]";
+  menu.setMenu(items, 11);
+  menu.setSelectedIndex(0);
+  LCD_EndTransition();
+  g_menuCtx = MenuContext::Settings;
+  g_menu_done = false;
+  menu.setOnSelect(MENU_OnSelect);
+  menu.setOnBack(MENU_OnBack);
+}
 
-      g_menu_exitPwdMenu = false;
-      while (!g_menu_exitPwdMenu) {
-        menuLoopAuto();
-      }
+static void buildSettingsPasswordMenuUI() {
+  LCD_BeginTransition();
+  menu.clearScreen(BLACK);
+  menu.setTitle("Password setting");
+  menu.setSubTitle("Edit password setting");
 
+  static char upBuf[24], loBuf[24], syBuf[24], nuBuf[24];
+  snprintf(upBuf, sizeof(upBuf), "UPPERCASE %u", g_settings.uppercase);
+  snprintf(loBuf, sizeof(loBuf), "LOWERCASE %u", g_settings.lowercase);
+  snprintf(syBuf, sizeof(syBuf), "SYMBOL %u", g_settings.symbol);
+  snprintf(nuBuf, sizeof(nuBuf), "NUMBER %u", g_settings.number);
+  static const char* items[5];
+  items[0] = upBuf;
+  items[1] = loBuf;
+  items[2] = syBuf;
+  items[3] = nuBuf;
+  items[4] = "[ BACK ]";
+  menu.setMenu(items, 5);
+  menu.setSelectedIndex(0);
+  LCD_EndTransition();
+  g_menuCtx = MenuContext::Settings_Password;
+  g_menu_done = false;
+  menu.setOnSelect(MENU_OnSelect);
+  menu.setOnBack(MENU_OnBack);
+}
+
+static void buildSettingsPaletteMenuUI() {
+  LCD_BeginTransition();
+  menu.clearScreen(BLACK);
+  menu.setTitle("Color palette");
+  menu.setSubTitle("Choose a theme");
+
+  const uint8_t paletteCount = UI_PaletteCount();
+  static String labelsStr[32];
+  static const char* items[32];
+  uint8_t count = paletteCount;
+  if (count > 31) count = 31;
+  for (uint8_t i = 0; i < count; ++i) {
+    labelsStr[i] = (i == g_settings.palette) ? String("* ") + UI_PaletteName(i) : UI_PaletteName(i);
+    items[i] = labelsStr[i].c_str();
+  }
+  labelsStr[count] = "[ BACK ]";
+  items[count] = labelsStr[count].c_str();
+  ++count;
+
+  menu.setMenu(items, count);
+  menu.setSelectedIndex(g_settings.palette);
+  LCD_EndTransition();
+  g_menuCtx = MenuContext::Settings_Palette;
+  g_menu_done = false;
+  menu.setOnSelect(MENU_OnSelect);
+  menu.setOnBack(MENU_OnBack);
+}
+
+static void uiRenderActiveScreen() {
+  if (!g_crypto.unlocked) return;
+  if (!uiRenderStateChanged()) return;
+
+  switch (g_state) {
+    case UiState::MainMenu:
       g_activePassword = SIZE_MAX;
-      g_menuCtx = MenuContext::CategoryScreen_Main;
-      buildMainList();
-    }
+      buildMainMenuScreenUI();
+      break;
 
-    menuLoopAuto();
+    case UiState::CategoryScreen:
+      if (g_activePassword != SIZE_MAX) buildCategoryPasswordScreenUI(g_activeCategory, g_activePassword);
+      else buildCategoryMainScreenUI(g_activeCategory);
+      break;
+
+    case UiState::Settings:
+      buildSettingsMenuUI();
+      break;
+
+    case UiState::Settings_Password:
+      buildSettingsPasswordMenuUI();
+      break;
+
+    case UiState::Settings_Palette:
+      buildSettingsPaletteMenuUI();
+      break;
+
+    default:
+      break;
   }
 
-  menu.setOnSelect(nullptr);
-  menu.setOnBack(nullptr);
+  uiMarkRendered();
+}
 
-  if (g_state == UiState::MainMenu) {
-    buildAndShowMainMenu();
-  }
-  return;
+static void buildAndShowMainMenu() {
+  Serial.println("[UI] buildAndShowMainMenu");
+  uiGoToMainMenu();
+  uiRenderActiveScreen();
+}
+
+static void categoryScreen(size_t cidx) {
+  Serial.printf("[UI] categoryScreen cidx=%u\n", (unsigned)cidx);
+  uiGoToCategory(cidx);
+  uiRenderActiveScreen();
 }
 
 static uint8_t showUnlockFailedMenu() {
@@ -1654,119 +1755,30 @@ static uint8_t showUnlockFailedMenu() {
   menu.setOnSelect(nullptr);
   menu.setOnBack(nullptr);
 
-  // Map choices:
-  // normal: 0=retry, 1=recovery
-  // locked: only item is "recovery" but it is index 0, so map it to 1
-  if (locked) {
-    return 1;
-  }
+  if (locked) return 1;
   return g_unlock_failed_choice;
 }
 
 static void settingsMenu() {
   Serial.println("[UI] settingsMenu");
-  LCD_BeginTransition();
-  menu.clearScreen(BLACK);
-  menu.setTitle("Setting");
-  menu.setSubTitle(firmwareVersion);
-
-  static char paletteBuf[32];
-  snprintf(paletteBuf, sizeof(paletteBuf), "[ PALETTE %s ]", UI_PaletteName(g_settings.palette));
-  const char* items[] = {
-    "[ PASSWORD SETTING ]",
-    paletteBuf,
-    "[ IMPORT ]",
-    "[ EXPORT ]",
-    "[ UPDATE SECURITY ]",
-    "[ ACCESS SDCARD ]",
-    "[ ABOUT ]",
-    "[ LICENSE ]",
-    "[ PRIVACY ]",
-    "[ CREDITS ]",
-    "[ BACK ]"
-  };
-  menu.setMenu(items, 11);
-  menu.setSelectedIndex(0);
-  LCD_EndTransition();
-  g_menuCtx = MenuContext::Settings;
-  g_menu_done = false;
-  menu.setOnSelect(MENU_OnSelect);
-  menu.setOnBack(MENU_OnBack);
-
-  while (!g_menu_done) menuLoopAuto();
-
-  menu.setOnSelect(nullptr);
-  menu.setOnBack(nullptr);
-
-  if (g_state == UiState::MainMenu) buildAndShowMainMenu();
-  else if (g_state == UiState::Settings_Password) settingsPasswordMenu();
-  else if (g_state == UiState::Settings_Palette) settingsPaletteMenu();
+  uiGoToSettings();
+  uiRenderActiveScreen();
 }
 
 static void settingsPasswordMenu() {
   Serial.println("[UI] settingsPasswordMenu");
-  LCD_BeginTransition();
-  menu.clearScreen(BLACK);
-  menu.setTitle("Password setting");
-  menu.setSubTitle("Edit password setting");
-
-  static char upBuf[24], loBuf[24], syBuf[24], nuBuf[24];
-  snprintf(upBuf, sizeof(upBuf), "UPPERCASE %u", g_settings.uppercase);
-  snprintf(loBuf, sizeof(loBuf), "LOWERCASE %u", g_settings.lowercase);
-  snprintf(syBuf, sizeof(syBuf), "SYMBOL %u",    g_settings.symbol);
-  snprintf(nuBuf, sizeof(nuBuf), "NUMBER %u",    g_settings.number);
-  const char* items[] = { upBuf, loBuf, syBuf, nuBuf, "[ BACK ]" };
-  menu.setMenu(items, 5);
-  menu.setSelectedIndex(0);
-  LCD_EndTransition();
-  g_menuCtx = MenuContext::Settings_Password;
-  g_menu_done = false;
-  menu.setOnSelect(MENU_OnSelect);
-  menu.setOnBack(MENU_OnBack);
-
-  while (!g_menu_done) menuLoopAuto();
-
-  menu.setOnSelect(nullptr);
-  menu.setOnBack(nullptr);
-
-  if (g_state == UiState::Settings) settingsMenu();
-  else if (g_state == UiState::Settings_Palette) settingsPaletteMenu();
+  uiGoToSettingsPassword();
+  uiRenderActiveScreen();
 }
 
 static void settingsPaletteMenu() {
   Serial.println("[UI] settingsPaletteMenu");
-  LCD_BeginTransition();
-  menu.clearScreen(BLACK);
-  menu.setTitle("Color palette");
-  menu.setSubTitle("Choose a theme");
-
-  const uint8_t paletteCount = UI_PaletteCount();
-  static String labelsStr[32];
-  static const char* items[32];
-  uint8_t count = paletteCount;
-  if (count > 31) count = 31;
-  for (uint8_t i = 0; i < count; ++i) {
-    labelsStr[i] = (i == g_settings.palette) ? String("* ") + UI_PaletteName(i) : UI_PaletteName(i);
-    items[i] = labelsStr[i].c_str();
-  }
-  labelsStr[count] = "[ BACK ]";
-  items[count] = labelsStr[count].c_str();
-  ++count;
-
-  menu.setMenu(items, count);
-  menu.setSelectedIndex(g_settings.palette);
-  LCD_EndTransition();
-  g_menuCtx = MenuContext::Settings_Palette;
-  g_menu_done = false;
-  menu.setOnSelect(MENU_OnSelect);
-  menu.setOnBack(MENU_OnBack);
-
-  while (!g_menu_done) menuLoopAuto();
-
-  menu.setOnSelect(nullptr);
-  menu.setOnBack(nullptr);
-
-  if (g_state == UiState::Settings) settingsMenu();
-  else if (g_state == UiState::Settings_Palette) settingsPaletteMenu();
+  uiGoToSettingsPalette();
+  uiRenderActiveScreen();
 }
 
+static void uiTick() {
+  if (!g_crypto.unlocked) return;
+  uiRenderActiveScreen();
+  menuLoopAuto();
+}
