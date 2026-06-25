@@ -693,6 +693,89 @@ static void pushTransitionRows(uint16_t y, uint16_t h) {
   tft.pushImage(0, y, g_width, h, pixels + ((uint32_t)y * g_width));
 }
 
+static bool uiUseCrtWarpPresent() {
+  const char* name = UI_PaletteName(UI_GetPalette());
+  return strcmp(name, "TERMINAL") == 0
+      || strcmp(name, "AMBER") == 0
+      || strcmp(name, "MATRIX") == 0
+      || strcmp(name, "PIPBOY") == 0;
+}
+
+static uint16_t crtCurveInsetForY(uint16_t y) {
+  const int32_t center = (int32_t)g_height / 2;
+  const int32_t dy = abs((int32_t)y - center);
+  const int32_t maxInset = 13;
+  return (uint16_t)((dy * dy * maxInset) / ((int32_t)center * center));
+}
+
+static void drawCrtWarpOverlay() {
+  const uint16_t bg = UI_ColorBg();
+  const uint16_t fg = UI_ColorFg();
+  const uint16_t accent = UI_ColorAccent();
+  const uint16_t shadow = blend565(bg, 0x0000, 110);
+  const uint16_t glass = blend565(bg, fg, 42);
+  const uint16_t glow = blend565(bg, accent, 72);
+  const uint16_t redEdge = blend565(bg, 0xF800, 46);
+  const uint16_t cyanEdge = blend565(bg, 0x07FF, 46);
+
+  tft.startWrite();
+  tft.drawRoundRect(0, 0, g_width, g_height, 22, shadow);
+  tft.drawRoundRect(2, 2, (uint16_t)(g_width - 4U), (uint16_t)(g_height - 4U), 20, glow);
+  tft.drawRoundRect(5, 5, (uint16_t)(g_width - 10U), (uint16_t)(g_height - 10U), 17, glass);
+  tft.drawFastVLine(5, 24, (uint16_t)(g_height - 48U), redEdge);
+  tft.drawFastVLine((uint16_t)(g_width - 6U), 24, (uint16_t)(g_height - 48U), cyanEdge);
+  tft.endWrite();
+}
+
+static void presentFramebuffer() {
+  if (!g_has_framebuffer) return;
+  if (!uiUseCrtWarpPresent()) {
+    framebuffer.pushSprite(0, 0);
+    return;
+  }
+
+  uint16_t* pixels = (uint16_t*)framebuffer.getPointer();
+  if (!pixels) return;
+
+  static uint16_t rowBuf[LCD_HEIGHT > LCD_WIDTH ? LCD_HEIGHT : LCD_WIDTH];
+  const uint16_t bg = UI_ColorBg();
+  const int32_t centerX = (int32_t)g_width / 2;
+
+  tft.startWrite();
+  for (uint16_t y = 0; y < g_height; ++y) {
+    const uint16_t inset = crtCurveInsetForY(y);
+    const uint16_t activeW = g_width > inset * 2U ? (uint16_t)(g_width - inset * 2U) : 0U;
+
+    for (uint16_t x = 0; x < g_width; ++x) {
+      if (activeW == 0 || x < inset || x >= (uint16_t)(g_width - inset)) {
+        rowBuf[x] = bg;
+        continue;
+      }
+
+      // Map full output row back into the framebuffer active width. This keeps
+      // the center readable while curving the top/bottom edges inward.
+      const int32_t localX = (int32_t)(x - inset);
+      int32_t srcX = ((localX * (int32_t)g_width) + (activeW / 2)) / activeW;
+      if (srcX < 0) srcX = 0;
+      if (srcX >= (int32_t)g_width) srcX = (int32_t)g_width - 1;
+
+      // Very small horizontal barrel component: stronger near left/right edges,
+      // zero near the center. Kept conservative for readability.
+      const int32_t dx = srcX - centerX;
+      const int32_t bend = (dx * abs(dx) * (int32_t)inset) / ((int32_t)centerX * (int32_t)centerX * 3L);
+      srcX += bend;
+      if (srcX < 0) srcX = 0;
+      if (srcX >= (int32_t)g_width) srcX = (int32_t)g_width - 1;
+
+      rowBuf[x] = pixels[(uint32_t)y * g_width + (uint16_t)srcX];
+    }
+
+    tft.pushImage(0, y, g_width, 1, rowBuf);
+  }
+  tft.endWrite();
+
+  drawCrtWarpOverlay();
+}
 
 static void runCrtTransition() {
   const uint16_t bg = UI_ColorBg();
@@ -765,7 +848,7 @@ static void runCrtTransition() {
     previousBottomEdge = bottomEdge;
     delay(frameDelayMs);
   }
-  framebuffer.pushSprite(0, 0);
+  presentFramebuffer();
 }
 
 static uint32_t matrixNoise(uint32_t x) {
@@ -843,7 +926,7 @@ static void runMatrixTransition() {
   if (previousReveal < g_height) {
     pushTransitionRows(previousReveal, (uint16_t)(g_height - previousReveal));
   }
-  framebuffer.pushSprite(0, 0);
+  presentFramebuffer();
 }
 
 static void runPaletteTransition() {
@@ -873,7 +956,7 @@ void LCD_EndTransition(void) {
 
 void LCD_Present(void) {
   if (g_transition_pending || g_frame_hold_depth > 0 || !g_frame_dirty) return;
-  if (g_has_framebuffer) framebuffer.pushSprite(0, 0);
+  if (g_has_framebuffer) presentFramebuffer();
   g_frame_dirty = false;
 }
 
