@@ -768,7 +768,89 @@ static void runCrtTransition() {
   framebuffer.pushSprite(0, 0);
 }
 
+static uint32_t matrixNoise(uint32_t x) {
+  x ^= x >> 16;
+  x *= 0x7feb352dUL;
+  x ^= x >> 15;
+  x *= 0x846ca68bUL;
+  x ^= x >> 16;
+  return x;
+}
+
+static void runMatrixTransition() {
+  const uint16_t bg = UI_ColorBg();
+  const uint16_t fg = UI_ColorFg();
+  const uint16_t headColor = UI_ColorSelectedBg();
+  static const char glyphs[] = "0123456789ABCDEF#%+*?@";
+  const uint8_t glyphCount = (uint8_t)(sizeof(glyphs) - 1U);
+  const uint16_t colStep = 12;
+  const uint16_t rowStep = 12;
+  const uint8_t frames = 15;
+  const uint8_t revealStartFrame = 10;
+  static uint32_t transitionCounter = 0;
+  const uint32_t transitionSeed = matrixNoise(micros() ^ (++transitionCounter * 0x9e3779b9UL));
+
+  uint16_t previousReveal = 0;
+  for (uint8_t frame = 0; frame < frames; ++frame) {
+    uint16_t reveal = 0;
+    if (frame >= revealStartFrame) {
+      const uint8_t revealFrame = (uint8_t)(frame - revealStartFrame + 1U);
+      const uint8_t revealFrames = (uint8_t)(frames - revealStartFrame);
+      reveal = (uint16_t)(((uint32_t)g_height * revealFrame) / revealFrames);
+    }
+
+    tft.startWrite();
+    if (reveal > previousReveal) {
+      pushTransitionRows(previousReveal, (uint16_t)(reveal - previousReveal));
+      previousReveal = reveal;
+    }
+
+    tft.setTextFont(1);
+    tft.setTextSize(1);
+    tft.setTextDatum(TL_DATUM);
+    for (uint16_t x = 4; x < g_width; x = (uint16_t)(x + colStep)) {
+      const uint16_t col = (uint16_t)(x / colStep);
+      const uint32_t colNoise = matrixNoise(transitionSeed ^ (uint32_t)col * 0x45d9f3bUL);
+      const uint8_t blockRows = (uint8_t)(2U + (matrixNoise(colNoise ^ frame * 0x27d4eb2dUL) % 12U));
+      const uint8_t speed = (uint8_t)(18U + (matrixNoise(colNoise ^ 0x6c8e9cf5UL) % 18U));
+      const int16_t startOffset = (int16_t)(12U + (matrixNoise(colNoise ^ 0xa24baed5UL) % 112U));
+      const int16_t head = (int16_t)(frame * speed) - startOffset;
+      const uint16_t bandX = x > 1U ? (uint16_t)(x - 1U) : 0U;
+      const uint16_t bandW = (uint16_t)min((uint32_t)colStep, (uint32_t)g_width - bandX);
+
+      for (uint8_t row = 0; row < blockRows; ++row) {
+        const int16_t y = (int16_t)(head - (int16_t)(row * rowStep));
+        if (y < (int16_t)reveal || y > (int16_t)g_height - 8) continue;
+
+        const uint32_t cellNoise = matrixNoise(colNoise ^ (uint32_t)frame * 0x165667b1UL ^ (uint32_t)row * 0xd3a2646cUL);
+        if (row > 0 && (cellNoise % 5U) == 0U) continue;
+
+        const uint8_t glyphIdx = (uint8_t)(matrixNoise(cellNoise ^ 0x7f4a7c15UL) % glyphCount);
+        const uint16_t color = (row == 0) ? headColor : fg;
+        const uint16_t cellY = (uint16_t)y;
+        const uint16_t cellH = (uint16_t)min((uint32_t)rowStep, (uint32_t)g_height - cellY);
+        char c[2] = { glyphs[glyphIdx], 0 };
+
+        tft.fillRect(bandX, cellY, bandW, cellH, bg);
+        tft.setTextColor(color, bg);
+        tft.drawString(c, x, cellY);
+      }
+    }
+    tft.endWrite();
+    delay(0);
+  }
+
+  if (previousReveal < g_height) {
+    pushTransitionRows(previousReveal, (uint16_t)(g_height - previousReveal));
+  }
+  framebuffer.pushSprite(0, 0);
+}
+
 static void runPaletteTransition() {
+  if (strcmp(UI_PaletteName(UI_GetPalette()), "MATRIX") == 0) {
+    runMatrixTransition();
+    return;
+  }
 
   runCrtTransition();
 }
