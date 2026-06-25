@@ -144,97 +144,120 @@ static void deleteCategoryIfEmpty(size_t cidx) {
   g_vault.categories.erase(g_vault.categories.begin() + cidx);
 }
 
-static void addPasswordToCategory(size_t cidx) {
+static void secureClearString(String& s) {
+  for (size_t i = 0; i < s.length(); ++i) s.setCharAt(i, 0);
+  s = "";
+}
+
+static bool requestPasswordSecret(const char* title, String& outPassword) {
+  outPassword = "";
+  while (true) {
+    PwGenMode mode = promptPwGenMode(title ? title : "Password Mode");
+    if (mode == PwGenMode::Cancel) return false;
+
+    if (mode == PwGenMode::Auto) {
+      outPassword = generatePassword(g_settings);
+      return outPassword.length() > 0;
+    }
+
+    outPassword = runTextInput("Manual Password", "Enter password", 64, TextInputUI::InputMode::STANDARD, false);
+    outPassword.trim();
+    if (outPassword.length() > 0) return true;
+  }
+}
+
+static bool encryptAndInsertPasswordItem(Category& cat, const String& label, String& password, PasswordItem& outItem) {
+  outItem = PasswordItem();
+  outItem.id = make_id_16();
+  outItem.label_plain = label;
+
+  if (!encrypt_label_password(label, password, outItem.id,
+                              outItem.label_ct_b64, outItem.label_nonce_b64,
+                              outItem.pw_ct_b64, outItem.pw_nonce_b64)) {
+    Serial.println("[VAULT] encrypt_label_password failed");
+    waitForButtonB("Error", "Encrypt failed", "OK");
+    return false;
+  }
+
+  if (!db_insert_item(cat.db_id, outItem)) {
+    waitForButtonB("Error", "DB insert item failed", "OK");
+    return false;
+  }
+
+  return true;
+}
+
+static bool rotatePasswordItem(size_t cidx, size_t pidx) {
+  Serial.printf("[VAULT] rotatePasswordItem cidx=%u pidx=%u\n", (unsigned)cidx, (unsigned)pidx);
+  if (cidx >= g_vault.categories.size()) return false;
+  Category& cat = g_vault.categories[cidx];
+  if (pidx >= cat.items.size()) return false;
+
+  String newpw;
+  if (!requestPasswordSecret("Rotate Mode", newpw)) return false;
+
+  PasswordItem& it = cat.items[pidx];
+  PasswordVersion oldv;
+  bool hadOld = false;
+  if (it.pw_ct_b64.length() && it.pw_nonce_b64.length()) {
+    oldv.pw_ct_b64 = it.pw_ct_b64;
+    oldv.pw_nonce_b64 = it.pw_nonce_b64;
+    oldv.ts = millis();
+    hadOld = true;
+  }
+
+  String newCtB64;
+  String newNonceB64;
+  bool ok = false;
+  if (!encrypt_password_only_for_item(it.id, newpw, newCtB64, newNonceB64)) {
+    waitForButtonB("Error", "Rotate failed", "OK");
+  } else if (!db_update_item_password(it.id, newCtB64, newNonceB64, hadOld ? &oldv : nullptr)) {
+    waitForButtonB("Error", "DB update failed", "OK");
+  } else {
+    it.pw_ct_b64 = newCtB64;
+    it.pw_nonce_b64 = newNonceB64;
+    if (hadOld) it.pw_history.push_back(oldv);
+    ok = true;
+  }
+
+  secureClearString(newpw);
+  return ok;
+}
+
+static bool addPasswordToCategory(size_t cidx, size_t& outNewIndex) {
   Serial.printf("[VAULT] addPasswordToCategory cidx=%u\n", (unsigned)cidx);
-  if (cidx >= g_vault.categories.size()) return;
+  outNewIndex = SIZE_MAX;
+  if (cidx >= g_vault.categories.size()) return false;
 
   Category& cat = g_vault.categories[cidx];
   if (cat.items.size() >= MAX_PASSWORDS_PER_CATEGORY) {
     waitForButtonB("Limit Reached", "Max passwords in this category (60)", "OK");
-    return;
+    return false;
   }
 
   String label = runTextInput("Add Password", "Entry name. Like 'Facebook', 'Gmail', 'Bank'", 32, TextInputUI::InputMode::STANDARD, false);
   label.trim();
-  if (label.length() == 0) {
-    // Abort add flow, return to category screen
-    g_activeCategory = cidx;
-    g_activePassword = SIZE_MAX;
-    g_state = UiState::CategoryScreen;
-    categoryScreen(cidx);
-    return;
-  }
+  if (label.length() == 0) return false;
 
   String pw;
-
-  while (true) {
-    PwGenMode mode = promptPwGenMode("Password Mode");
-    if (mode == PwGenMode::Cancel) {
-      // Abort add flow entirely
-      g_activeCategory = cidx;
-      g_activePassword = SIZE_MAX;
-      g_state = UiState::CategoryScreen;
-      categoryScreen(cidx);
-      return;
-    }
-
-    if (mode == PwGenMode::Auto) {
-      pw = generatePassword(g_settings);
-      break;
-    } else {
-      pw = runTextInput("Manual Password", "Enter password", 64,TextInputUI::InputMode::STANDARD, false);
-      pw.trim();
-      if (!pw.length()) {
-        continue;
-      }
-      break;
-    }
-    
-  }
-  LCD_Clear(UI_ColorBg());
-  
+  if (!requestPasswordSecret("Password Mode", pw)) return false;
 
   PasswordItem it;
-  it.id = make_id_16();
-
-  if (!encrypt_label_password(label, pw, it.id, it.label_ct_b64, it.label_nonce_b64, it.pw_ct_b64, it.pw_nonce_b64)) {
-    Serial.println("[VAULT] encrypt_label_password failed");
-    waitForButtonB("Error", "Encrypt failed", "OK");
-    for (size_t i = 0; i < pw.length(); ++i) pw.setCharAt(i, 0);
-    pw = "";
-    return;
-  }
-  it.label_plain = label;
-
-  if (!db_insert_item(cat.db_id, it)) {
-    waitForButtonB("Error", "DB insert item failed", "OK");
-    for (size_t i = 0; i < pw.length(); ++i) pw.setCharAt(i, 0);
-    pw = "";
-    return;
-  }
+  const bool inserted = encryptAndInsertPasswordItem(cat, label, pw, it);
+  secureClearString(pw);
+  if (!inserted) return false;
 
   cat.items.push_back(it);
-
-  // Re-sort items by label within this category
   sortItemsByName(cat);
+  refreshDecryptedItemNames();
 
-  // Find new index of this item by its id
-  size_t newIdx = 0;
-  for (; newIdx < cat.items.size(); ++newIdx) {
-    if (cat.items[newIdx].id == it.id) break;
+  for (size_t i = 0; i < cat.items.size(); ++i) {
+    if (cat.items[i].id == it.id) { outNewIndex = i; break; }
   }
 
-  refreshDecryptedItemNames();
-  
-  // Wipe the plaintext password from RAM
-  for (size_t i = 0; i < pw.length(); ++i) pw.setCharAt(i, 0);
-  pw = "";
-
-  g_activeCategory = cidx;
-  g_activePassword = newIdx;  // focus the new item in its sorted position
-  g_state = UiState::CategoryScreen;
   log_heap("after addPasswordToCategory");
   log_stack("after addPasswordToCategory");
+  return outNewIndex != SIZE_MAX;
 }
 
 static void editPasswordName(size_t cidx, size_t pidx) {

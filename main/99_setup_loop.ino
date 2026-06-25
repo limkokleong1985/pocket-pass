@@ -143,5 +143,5 @@ void setup() {
 }
 
 void loop() {
-  // Blocking UI flows handle everything.
+  uiTick();
 }
