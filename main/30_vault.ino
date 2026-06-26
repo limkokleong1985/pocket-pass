@@ -260,29 +260,22 @@ static bool addPasswordToCategory(size_t cidx, size_t& outNewIndex) {
   return outNewIndex != SIZE_MAX;
 }
 
-static void editPasswordName(size_t cidx, size_t pidx) {
+static bool editPasswordName(size_t cidx, size_t pidx) {
   Serial.printf("[VAULT] editPasswordName cidx=%u pidx=%u\n", (unsigned)cidx, (unsigned)pidx);
-  if (cidx >= g_vault.categories.size()) return;
+  if (cidx >= g_vault.categories.size()) return false;
   Category& cat = g_vault.categories[cidx];
-  if (pidx >= cat.items.size()) return;
+  if (pidx >= cat.items.size()) return false;
 
   String label = runTextInput("Edit Name", "Enter new name", 32, TextInputUI::InputMode::STANDARD, false);
   label.trim();
-  if (label.length() == 0) {
-    // Nothing changed – just rebuild the category screen so UI is clean
-    g_activeCategory = cidx;
-    g_activePassword = pidx;
-    g_state = UiState::CategoryScreen;
-    categoryScreen(cidx);
-    return;
-  }
+  if (g_ti_canceled || label.length() == 0) return false;
 
   PasswordItem& it = cat.items[pidx];
   String id = it.id;
 
   if (!db_update_item_label(it.id, label)) {
     waitForButtonB("Error", "DB update item label failed", "OK");
-    return;
+    return false;
   }
 
   it.label_plain = label;
@@ -291,8 +284,6 @@ static void editPasswordName(size_t cidx, size_t pidx) {
   sortItemsByName(cat);
   refreshDecryptedItemNames();
 
-  it.label_plain = label;
-  refreshDecryptedItemNames();
   for (size_t i = 0; i < cat.items.size(); ++i) {
     if (cat.items[i].id == id) {
       g_activeCategory = cidx;
@@ -300,6 +291,7 @@ static void editPasswordName(size_t cidx, size_t pidx) {
       break;
     }
   }
+  return true;
 }
 
 static void deletePassword(size_t cidx, size_t pidx) {

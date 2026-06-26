@@ -246,7 +246,7 @@ static bool addPasswordToCategory(size_t cidx, size_t& outNewIndex);
 static bool requestPasswordSecret(const char* title, String& outPassword);
 static bool encryptAndInsertPasswordItem(Category& cat, const String& label, String& password, PasswordItem& outItem);
 static bool rotatePasswordItem(size_t cidx, size_t pidx);
-static void editPasswordName(size_t cidx, size_t pidx);
+static bool editPasswordName(size_t cidx, size_t pidx);
 static void deletePassword(size_t cidx, size_t pidx);
 static String generatePassword(const PwSettings& s);
 

@@ -1088,9 +1088,10 @@ static void MENU_OnSelect(uint8_t idx, const char* label) {
         waitForButtonB("Info", "Moved to destination", "OK");
         uiGoToCategory(g_ctx_categoryIndex);
       } else if (L == "[ EDIT NAME ]") {
-        editPasswordName(g_ctx_categoryIndex, pwdIdx);
-        refreshDecryptedItemNames();
-        waitForButtonB("Info", "Name updated", "OK");
+        if (editPasswordName(g_ctx_categoryIndex, pwdIdx)) {
+          refreshDecryptedItemNames();
+          waitForButtonB("Info", "Name updated", "OK");
+        }
         restoreFromReturnState();
       } else if (L == "[ DELETE ]") {
         String confirm = runTextInput("Confirm Delete", "Type DEL", 3, TextInputUI::InputMode::STANDARD, false);
@@ -1241,28 +1242,39 @@ static void MENU_OnSelect(uint8_t idx, const char* label) {
     } break;
 
     case MenuContext::Settings_Password: {
-      auto promptNum = [&](const char* ttl, uint8_t /*cur*/)->uint8_t{
+      auto promptNum = [&](const char* ttl, uint8_t cur, uint8_t& out)->bool{
         String s = runTextInput(ttl, "0..16", 2, TextInputUI::InputMode::INTEGER, false);
+        if (g_ti_canceled) {
+          out = cur;
+          return false;
+        }
         s.trim();
         int v = s.toInt();
         if (v < 0) v = 0;
         if (v > 16) v = 16;
-        return (uint8_t)v;
+        out = (uint8_t)v;
+        return true;
       };
 
       bool changed = false;
+      bool promptHandled = false;
+      uint8_t value = 0;
       if (L.startsWith("UPPERCASE")) {
-        g_settings.uppercase = promptNum("UPPERCASE", g_settings.uppercase);
-        changed = true;
+        promptHandled = true;
+        changed = promptNum("UPPERCASE", g_settings.uppercase, value);
+        if (changed) g_settings.uppercase = value;
       } else if (L.startsWith("LOWERCASE")) {
-        g_settings.lowercase = promptNum("LOWERCASE", g_settings.lowercase);
-        changed = true;
+        promptHandled = true;
+        changed = promptNum("LOWERCASE", g_settings.lowercase, value);
+        if (changed) g_settings.lowercase = value;
       } else if (L.startsWith("SYMBOL")) {
-        g_settings.symbol = promptNum("SYMBOL", g_settings.symbol);
-        changed = true;
+        promptHandled = true;
+        changed = promptNum("SYMBOL", g_settings.symbol, value);
+        if (changed) g_settings.symbol = value;
       } else if (L.startsWith("NUMBER")) {
-        g_settings.number = promptNum("NUMBER", g_settings.number);
-        changed = true;
+        promptHandled = true;
+        changed = promptNum("NUMBER", g_settings.number, value);
+        if (changed) g_settings.number = value;
       } else if (L == "[ BACK ]") {
         saveConfig();
         uiGoToSettings();
@@ -1272,6 +1284,10 @@ static void MENU_OnSelect(uint8_t idx, const char* label) {
       if (changed) {
         saveConfig();
         waitForButtonB("Info", "Saved", "OK");
+        settingsPasswordMenu();
+        return;
+      }
+      if (promptHandled) {
         settingsPasswordMenu();
         return;
       }
