@@ -576,6 +576,11 @@ static void uiGoToSettingsPalette() {
   uiInvalidate();
 }
 
+static void uiGoToSettingsInput() {
+  g_state = UiState::Settings_Input;
+  uiInvalidate();
+}
+
 static void rebuildSettingsScreen() {
   menu.setOnSelect(MENU_OnSelect);
   menu.setOnBack(MENU_OnBack);
@@ -620,6 +625,10 @@ static void restoreFromReturnState() {
 
     case MenuContext::Settings_Palette:
       uiGoToSettingsPalette();
+      break;
+
+    case MenuContext::Settings_Input:
+      uiGoToSettingsInput();
       break;
 
     default:
@@ -1113,6 +1122,8 @@ static void MENU_OnSelect(uint8_t idx, const char* label) {
     
       if (L.startsWith("[ PASSWORD SETTING ]")) {
         uiGoToSettingsPassword();
+      } else if (L.startsWith("[ INPUT SETTING ]")) {
+        uiGoToSettingsInput();
       } else if (L.startsWith("[ PALETTE ")) {
         uiGoToSettingsPalette();
       } else if (L == "[ IMPORT ]") {
@@ -1293,6 +1304,23 @@ static void MENU_OnSelect(uint8_t idx, const char* label) {
       }
     } break;
 
+    case MenuContext::Settings_Input: {
+      if (L.startsWith("[ INVERT MENU ")) {
+        g_settings.invertMenu = g_settings.invertMenu ? 0 : 1;
+        saveConfig();
+        settingsInputMenu();
+        return;
+      } else if (L.startsWith("[ INVERT INPUT ")) {
+        g_settings.invertInput = g_settings.invertInput ? 0 : 1;
+        saveConfig();
+        settingsInputMenu();
+        return;
+      } else if (L == "[ BACK ]") {
+        uiGoToSettings();
+        break;
+      }
+    } break;
+
     case MenuContext::Settings_Palette: {
       if (L == "[ BACK ]") {
         uiGoToSettings();
@@ -1336,6 +1364,10 @@ static void MENU_OnBack() {
     break;
 
     case MenuContext::Settings_Palette:
+      uiGoToSettings();
+    break;
+
+    case MenuContext::Settings_Input:
       uiGoToSettings();
     break;
 
@@ -1620,19 +1652,20 @@ static void buildSettingsMenuUI() {
 
   static char paletteBuf[32];
   snprintf(paletteBuf, sizeof(paletteBuf), "[ PALETTE %s ]", UI_PaletteName(g_settings.palette));
-  static const char* items[11];
+  static const char* items[12];
   items[0] = "[ PASSWORD SETTING ]";
-  items[1] = paletteBuf;
-  items[2] = "[ IMPORT ]";
-  items[3] = "[ EXPORT ]";
-  items[4] = "[ UPDATE SECURITY ]";
-  items[5] = "[ ACCESS SDCARD ]";
-  items[6] = "[ ABOUT ]";
-  items[7] = "[ LICENSE ]";
-  items[8] = "[ PRIVACY ]";
-  items[9] = "[ CREDITS ]";
-  items[10] = "[ BACK ]";
-  menu.setMenu(items, 11);
+  items[1] = "[ INPUT SETTING ]";
+  items[2] = paletteBuf;
+  items[3] = "[ IMPORT ]";
+  items[4] = "[ EXPORT ]";
+  items[5] = "[ UPDATE SECURITY ]";
+  items[6] = "[ ACCESS SDCARD ]";
+  items[7] = "[ ABOUT ]";
+  items[8] = "[ LICENSE ]";
+  items[9] = "[ PRIVACY ]";
+  items[10] = "[ CREDITS ]";
+  items[11] = "[ BACK ]";
+  menu.setMenu(items, 12);
   menu.setSelectedIndex(0);
   LCD_EndTransition();
   g_menuCtx = MenuContext::Settings;
@@ -1662,6 +1695,28 @@ static void buildSettingsPasswordMenuUI() {
   menu.setSelectedIndex(0);
   LCD_EndTransition();
   g_menuCtx = MenuContext::Settings_Password;
+  g_menu_done = false;
+  menu.setOnSelect(MENU_OnSelect);
+  menu.setOnBack(MENU_OnBack);
+}
+
+static void buildSettingsInputMenuUI() {
+  LCD_BeginTransition();
+  menu.clearScreen(BLACK);
+  menu.setTitle("Input setting");
+  menu.setSubTitle("Edit input setting");
+
+  static char menuBuf[28], inputBuf[28];
+  snprintf(menuBuf, sizeof(menuBuf), "[ INVERT MENU %s ]", g_settings.invertMenu ? "ON" : "OFF");
+  snprintf(inputBuf, sizeof(inputBuf), "[ INVERT INPUT %s ]", g_settings.invertInput ? "ON" : "OFF");
+  static const char* items[3];
+  items[0] = menuBuf;
+  items[1] = inputBuf;
+  items[2] = "[ BACK ]";
+  menu.setMenu(items, 3);
+  menu.setSelectedIndex(0);
+  LCD_EndTransition();
+  g_menuCtx = MenuContext::Settings_Input;
   g_menu_done = false;
   menu.setOnSelect(MENU_OnSelect);
   menu.setOnBack(MENU_OnBack);
@@ -1720,6 +1775,10 @@ static void uiRenderActiveScreen() {
 
     case UiState::Settings_Palette:
       buildSettingsPaletteMenuUI();
+      break;
+
+    case UiState::Settings_Input:
+      buildSettingsInputMenuUI();
       break;
 
     default:
@@ -1790,6 +1849,12 @@ static void settingsPasswordMenu() {
 static void settingsPaletteMenu() {
   Serial.println("[UI] settingsPaletteMenu");
   uiGoToSettingsPalette();
+  uiRenderActiveScreen();
+}
+
+static void settingsInputMenu() {
+  Serial.println("[UI] settingsInputMenu");
+  uiGoToSettingsInput();
   uiRenderActiveScreen();
 }
 

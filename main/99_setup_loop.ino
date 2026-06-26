@@ -13,9 +13,9 @@ void setup() {
   
   g_rotary.begin(ENC_PIN_B, ENC_PIN_A, BTN_BACK, BTN_SELECT, BTN_UP, BTN_DOWN);
   
-  input.setInputInvert(!INVERT_INPUT_SELECTION);
+  input.setInputInvert(g_settings.invertInput != 0);
   menu.begin(g_rotary, LCD_ORIENTATION, LCD_BACKLIGHT);
-  menu.setInvertDirection(!INVERT_MENU_SELECTION);
+  menu.setInvertDirection(g_settings.invertMenu != 0);
   drawLogo();
   delay(2000);
   LCD_BeginTransition();

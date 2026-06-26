@@ -95,19 +95,23 @@ static bool db_begin()  { return db_exec("BEGIN TRANSACTION;"); }
 static bool db_commit() { return db_exec("COMMIT;"); }
 static bool db_rollback(){ return db_exec("ROLLBACK;"); }
 
-static bool db_config_has_palette_column() {
+static bool db_config_has_column(const char* columnName) {
   sqlite3_stmt* st = nullptr;
   if (sqlite3_prepare_v2(g_db, "PRAGMA table_info(config);", -1, &st, nullptr) != SQLITE_OK) return false;
   bool found = false;
   while (sqlite3_step(st) == SQLITE_ROW) {
     const unsigned char* name = sqlite3_column_text(st, 1);
-    if (name && strcmp(reinterpret_cast<const char*>(name), "palette") == 0) {
+    if (name && columnName && strcmp(reinterpret_cast<const char*>(name), columnName) == 0) {
       found = true;
       break;
     }
   }
   sqlite3_finalize(st);
   return found;
+}
+
+static bool db_config_has_palette_column() {
+  return db_config_has_column("palette");
 }
 
 static bool db_init_schema() {
@@ -131,7 +135,9 @@ static bool db_init_schema() {
       "lowercase INTEGER,"
       "number INTEGER,"
       "symbol INTEGER,"
-      "palette INTEGER DEFAULT 0"
+      "palette INTEGER DEFAULT 0,"
+      "invert_menu INTEGER DEFAULT 1,"
+      "invert_input INTEGER DEFAULT 0"
     ");",
     "CREATE TABLE IF NOT EXISTS categories ("
       "id INTEGER PRIMARY KEY AUTOINCREMENT,"
@@ -431,13 +437,56 @@ static void savePaletteSetting(uint8_t palette) {
   g_prefs.end();
 }
 
+static uint8_t loadInvertMenuSetting() {
+  if (!g_prefs.begin(UI_NS, true, MSC_PART)) return 1;
+  uint8_t value = (uint8_t)g_prefs.getUChar(UI_INVERT_MENU_KEY, 1);
+  g_prefs.end();
+  return value ? 1 : 0;
+}
+
+static uint8_t loadInvertInputSetting() {
+  if (!g_prefs.begin(UI_NS, true, MSC_PART)) return 0;
+  uint8_t value = (uint8_t)g_prefs.getUChar(UI_INVERT_INPUT_KEY, 0);
+  g_prefs.end();
+  return value ? 1 : 0;
+}
+
+static void saveInputSettings() {
+  if (!g_prefs.begin(UI_NS, false, MSC_PART)) return;
+  g_prefs.putUChar(UI_INVERT_MENU_KEY, g_settings.invertMenu ? 1 : 0);
+  g_prefs.putUChar(UI_INVERT_INPUT_KEY, g_settings.invertInput ? 1 : 0);
+  g_prefs.end();
+}
+
+static void applyInputSettings() {
+  menu.setInvertDirection(g_settings.invertMenu != 0);
+  input.setInputInvert(g_settings.invertInput != 0);
+}
+
+static bool ensureConfigInputColumns() {
+  bool ok = true;
+  if (!db_config_has_column("invert_menu")) {
+    if (!db_exec("ALTER TABLE config ADD COLUMN invert_menu INTEGER DEFAULT 1;")) ok = false;
+  }
+  if (!db_config_has_column("invert_input")) {
+    if (!db_exec("ALTER TABLE config ADD COLUMN invert_input INTEGER DEFAULT 0;")) ok = false;
+  }
+  return ok && db_config_has_column("invert_menu") && db_config_has_column("invert_input");
+}
+
 static bool loadConfig() {
   Serial.println("[IO] loadConfig (DB + NVS)");
   g_settings.palette = loadPaletteSetting();
+  g_settings.invertMenu = loadInvertMenuSetting();
+  g_settings.invertInput = loadInvertInputSetting();
   UI_SetPalette(g_settings.palette);
+  applyInputSettings();
 
   if (!db_open()) return false;
-  const char* sql = "SELECT uppercase, lowercase, number, symbol FROM config LIMIT 1;";
+  const bool hasInputColumns = ensureConfigInputColumns();
+  const char* sql = hasInputColumns
+    ? "SELECT uppercase, lowercase, number, symbol, invert_menu, invert_input FROM config LIMIT 1;"
+    : "SELECT uppercase, lowercase, number, symbol FROM config LIMIT 1;";
   sqlite3_stmt* st = nullptr;
   int rc = sqlite3_prepare_v2(g_db, sql, -1, &st, nullptr);
   if (rc != SQLITE_OK) return false;
@@ -447,8 +496,16 @@ static bool loadConfig() {
     g_settings.lowercase = (uint8_t)sqlite3_column_int(st, 1);
     g_settings.number    = (uint8_t)sqlite3_column_int(st, 2);
     g_settings.symbol    = (uint8_t)sqlite3_column_int(st, 3);
+    if (hasInputColumns) {
+      uint8_t dbInvertMenu = (uint8_t)(sqlite3_column_int(st, 4) ? 1 : 0);
+      uint8_t dbInvertInput = (uint8_t)(sqlite3_column_int(st, 5) ? 1 : 0);
+      if (dbInvertMenu != g_settings.invertMenu || dbInvertInput != g_settings.invertInput) {
+        Serial.printf("[IO] loadConfig NVS input overrides DB IM=%u II=%u (DB IM=%u II=%u)\n", g_settings.invertMenu, g_settings.invertInput, dbInvertMenu, dbInvertInput);
+      }
+    }
     sqlite3_finalize(st);
-    Serial.printf("[IO] loadConfig OK U=%u L=%u S=%u N=%u P=%u\n", g_settings.uppercase, g_settings.lowercase, g_settings.symbol, g_settings.number, g_settings.palette);
+    applyInputSettings();
+    Serial.printf("[IO] loadConfig OK U=%u L=%u S=%u N=%u P=%u IM=%u II=%u\n", g_settings.uppercase, g_settings.lowercase, g_settings.symbol, g_settings.number, g_settings.palette, g_settings.invertMenu, g_settings.invertInput);
     return true;
   }
   sqlite3_finalize(st);
@@ -458,23 +515,34 @@ static bool loadConfig() {
 
 static bool saveConfig() {
   Serial.println("[IO] saveConfig (DB + NVS)");
+  saveInputSettings();
+  applyInputSettings();
   if (!db_open()) return false;
+  const bool hasInputColumns = ensureConfigInputColumns();
   if (!db_begin()) return false;
   if (!db_exec("DELETE FROM config;")) { db_rollback(); return false; }
-  const char* sql = "INSERT INTO config(uppercase, lowercase, number, symbol) VALUES (?, ?, ?, ?);";
+  const char* sql = hasInputColumns
+    ? "INSERT INTO config(uppercase, lowercase, number, symbol, invert_menu, invert_input) VALUES (?, ?, ?, ?, ?, ?);"
+    : "INSERT INTO config(uppercase, lowercase, number, symbol) VALUES (?, ?, ?, ?);";
   sqlite3_stmt* st = nullptr;
   if (sqlite3_prepare_v2(g_db, sql, -1, &st, nullptr) != SQLITE_OK) { db_rollback(); return false; }
   sqlite3_bind_int(st, 1, (int)g_settings.uppercase);
   sqlite3_bind_int(st, 2, (int)g_settings.lowercase);
   sqlite3_bind_int(st, 3, (int)g_settings.number);
   sqlite3_bind_int(st, 4, (int)g_settings.symbol);
+  if (hasInputColumns) {
+    sqlite3_bind_int(st, 5, (int)(g_settings.invertMenu ? 1 : 0));
+    sqlite3_bind_int(st, 6, (int)(g_settings.invertInput ? 1 : 0));
+  }
   int rc = sqlite3_step(st);
   sqlite3_finalize(st);
   if (rc != SQLITE_DONE) { db_rollback(); return false; }
   if (!db_commit()) { db_rollback(); return false; }
   savePaletteSetting(g_settings.palette);
+  saveInputSettings();
   UI_SetPalette(g_settings.palette);
-  Serial.printf("[IO] saveConfig OK P=%u\n", g_settings.palette);
+  applyInputSettings();
+  Serial.printf("[IO] saveConfig OK P=%u IM=%u II=%u\n", g_settings.palette, g_settings.invertMenu, g_settings.invertInput);
   return true;
 }
 

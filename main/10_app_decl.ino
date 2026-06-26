@@ -39,6 +39,8 @@ static constexpr const char* AUTH_FAIL_KEY = "pin_fail";
 static constexpr const char* AUTH_LOCK_KEY = "pin_lock";
 static constexpr const char* UI_NS         = "ui";
 static constexpr const char* UI_PALETTE_KEY = "palette";
+static constexpr const char* UI_INVERT_MENU_KEY = "inv_menu";
+static constexpr const char* UI_INVERT_INPUT_KEY = "inv_input";
 
 // 0 = lockout only (recommended)
 // 1 = lockout + scramble meta so recovery is impossible (self-destruct)
@@ -83,7 +85,8 @@ enum class UiState : uint8_t {
   CategoryScreen,
   Settings,
   Settings_Password,
-  Settings_Palette
+  Settings_Palette,
+  Settings_Input
 };
 
 // ==== Menu contexts ====
@@ -94,7 +97,8 @@ enum class MenuContext : uint8_t {
   CategoryScreen_PwdSub,
   Settings,
   Settings_Password,
-  Settings_Palette
+  Settings_Palette,
+  Settings_Input
 };
 
 struct ReturnState {
@@ -142,6 +146,8 @@ struct PwSettings {
   uint8_t number    = 3;
   uint8_t symbol    = 3;
   uint8_t palette   = 0;
+  uint8_t invertMenu = 1;
+  uint8_t invertInput = 0;
 };
 
 // ==== Security / Crypto Meta ====
@@ -223,6 +229,7 @@ static void categoryScreen(size_t cidx);
 static void settingsMenu();
 static void settingsPasswordMenu();
 static void settingsPaletteMenu();
+static void settingsInputMenu();
 
 // UI helpers
 static void showLoading(const char* title = "LOADING", const char* subtitle = nullptr);
@@ -261,6 +268,7 @@ static bool saveItems();
 static uint8_t loadPaletteSetting();
 static bool loadConfig();
 static bool saveConfig();
+static void applyInputSettings();
 static bool isVaultPresent();
 
 // Device secret
