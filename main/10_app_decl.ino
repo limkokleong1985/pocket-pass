@@ -65,7 +65,7 @@ static constexpr const char* UI_INVERT_INPUT_KEY = "inv_input";
 #define EXPORT_JSON_PATH   "/export/data.json"
 #define EXPORT_README_PATH "/export/readme.md"
 
-const char* firmwareVersion = "v1.2.7";
+const char* firmwareVersion = "v1.2.8";
 
 // ECDSA P-256 public key (PEM) for firmware signature verification
 static const char ECDSA_P256_PUBLIC_KEY_PEM[] =
@@ -370,7 +370,12 @@ static bool db_save_vault(); // used when we need a full rewrite; generally we d
 static bool db_insert_category(const String& name, int32_t& out_id);
 static bool db_update_category_name(int32_t id, const String& name);
 static bool db_delete_category_if_empty(int32_t id, bool& deleted);
-static bool db_insert_item(int32_t category_id, const PasswordItem& it);
+struct InsertError {
+  const char* stage;
+  int code;
+};
+
+static bool db_insert_item(int32_t category_id, const PasswordItem& it, InsertError* error);
 static bool db_update_item_label(const String& item_id, const String& new_label_plain);
 static bool db_update_item_password(const String& item_id, const String& new_ct_b64, const String& new_nonce_b64, const PasswordVersion* oldVersionOrNull);
 static bool db_delete_item(const String& item_id);

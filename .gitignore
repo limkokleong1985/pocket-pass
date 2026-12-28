@@ -21,3 +21,4 @@ build/
 # OS noise
 .DS_Store
 Thumbs.db
+AGENTS.md

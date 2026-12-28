@@ -4,8 +4,10 @@ Pocket Pass is a small **offline hardware password manager** built on ESP32‑S3
 It stores your secrets on a microSD card, protects them with **AES‑256‑GCM** and a **6‑digit passcode**, and acts as a **USB keyboard** to type passwords into your computer.  
 No Wi‑Fi, no cloud, no telemetry – everything stays on your device.
 
-> Firmware version: `v1.2.6`  
+> Firmware version: `v1.2.8`<br>
 > License: Apache‑2.0 (see `license.txt`)
+
+Version 1.2.8 fixes a low-memory error that could prevent saving a new password. Existing vaults need no conversion.
 
 ---
 

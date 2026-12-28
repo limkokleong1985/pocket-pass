@@ -179,8 +179,15 @@ static bool encryptAndInsertPasswordItem(Category& cat, const String& label, Str
     return false;
   }
 
-  if (!db_insert_item(cat.db_id, outItem)) {
-    waitForButtonB("Error", "DB insert item failed", "OK");
+  InsertError error{};
+  if (!db_insert_item(cat.db_id, outItem, &error)) {
+    char detail[48];
+    if (error.code == SQLITE_OK) {
+      snprintf(detail, sizeof(detail), "%s", error.stage);
+    } else {
+      snprintf(detail, sizeof(detail), "%s rc=%d", error.stage, error.code);
+    }
+    waitForButtonB(error.code == SQLITE_NOMEM ? "Low memory" : "Save failed", detail, "OK");
     return false;
   }
 

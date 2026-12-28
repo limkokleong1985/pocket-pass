@@ -882,6 +882,91 @@ static void runCrtTransition() {
   presentFramebuffer();
 }
 
+static void runMonoTransition() {
+  const uint16_t bg = UI_ColorBg();
+  const uint16_t fg = UI_ColorFg();
+  const uint16_t cursor = UI_ColorSelectedBg();
+  const uint16_t blockW = 24;
+  const uint16_t blockH = 16;
+  const uint16_t cols = (uint16_t)((g_width + blockW - 1U) / blockW);
+
+  tft.startWrite();
+  tft.fillScreen(bg);
+  tft.endWrite();
+
+  for (uint16_t y = 0; y < g_height; y = (uint16_t)(y + blockH)) {
+    const uint16_t h = (uint16_t)min((uint32_t)blockH, (uint32_t)g_height - y);
+    const uint16_t rowIndex = (uint16_t)(y / blockH);
+
+    for (uint16_t colStep = 0; colStep < cols; ++colStep) {
+      const uint16_t col = (rowIndex & 1U) ? (uint16_t)(cols - 1U - colStep) : colStep;
+      const uint16_t x = (uint16_t)(col * blockW);
+      if (x >= g_width) continue;
+      const uint16_t w = (uint16_t)min((uint32_t)blockW, (uint32_t)g_width - x);
+
+      tft.startWrite();
+      tft.fillRect(x, y, w, h, fg);
+      if (w > 4U && h > 4U) {
+        tft.fillRect((uint16_t)(x + 2U), (uint16_t)(y + 2U), (uint16_t)(w - 4U), (uint16_t)(h - 4U), cursor);
+      }
+      tft.endWrite();
+      delay(2);
+
+      tft.startWrite();
+      if (g_has_framebuffer) {
+        const uint16_t* pixels = (const uint16_t*)framebuffer.getPointer();
+        if (pixels) {
+          for (uint16_t row = 0; row < h; ++row) {
+            tft.pushImage(x, (uint16_t)(y + row), w, 1, pixels + ((uint32_t)(y + row) * g_width) + x);
+          }
+        }
+      }
+      tft.endWrite();
+    }
+  }
+
+  presentFramebuffer();
+}
+
+static void runTerminalTransition() {
+  const uint16_t bg = UI_ColorBg();
+  const uint16_t fg = UI_ColorFg();
+  const uint16_t accent = UI_ColorAccent();
+  const uint16_t rowH = 8;
+  const uint16_t cursorH = 3;
+  uint16_t previousReveal = 0;
+
+  tft.startWrite();
+  tft.fillScreen(bg);
+  tft.endWrite();
+
+  for (uint16_t y = 0; y < g_height; y = (uint16_t)(y + rowH)) {
+    const uint16_t revealH = (uint16_t)min((uint32_t)rowH, (uint32_t)g_height - y);
+
+    tft.startWrite();
+    pushTransitionRows(y, revealH);
+
+    const uint16_t cursorY = (uint16_t)min((uint32_t)g_height - cursorH, (uint32_t)y + revealH);
+    const uint16_t cursorColor = ((y / rowH) & 1U) ? accent : fg;
+    tft.fillRect(0, cursorY, g_width, cursorH, cursorColor);
+    tft.endWrite();
+
+    delay(1);
+
+    tft.startWrite();
+    const uint16_t restoreStart = previousReveal;
+    const uint16_t restoreEnd = (uint16_t)min((uint32_t)g_height, (uint32_t)cursorY + cursorH);
+    if (restoreEnd > restoreStart) {
+      pushTransitionRows(restoreStart, (uint16_t)(restoreEnd - restoreStart));
+    }
+    tft.endWrite();
+
+    previousReveal = (uint16_t)(y + revealH);
+  }
+
+  presentFramebuffer();
+}
+
 static uint32_t matrixNoise(uint32_t x) {
   x ^= x >> 16;
   x *= 0x7feb352dUL;
@@ -961,8 +1046,17 @@ static void runMatrixTransition() {
 }
 
 static void runPaletteTransition() {
-  if (strcmp(UI_PaletteName(UI_GetPalette()), "MATRIX") == 0) {
+  const char* paletteName = UI_PaletteName(UI_GetPalette());
+  if (strcmp(paletteName, "MATRIX") == 0) {
     runMatrixTransition();
+    return;
+  }
+  if (strcmp(paletteName, "TERMINAL") == 0) {
+    runTerminalTransition();
+    return;
+  }
+  if (strcmp(paletteName, "MONO") == 0) {
+    runMonoTransition();
     return;
   }
 

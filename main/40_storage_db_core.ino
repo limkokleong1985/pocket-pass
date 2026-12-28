@@ -64,6 +64,10 @@ static bool db_open() {
     return false;
   }
 
+  // Leave room for the journal buffer and SQLite pages during writes.
+  // The bundled SQLite default reserves 32 KiB for lookaside alone.
+  rc = sqlite3_db_config(g_db, SQLITE_DBCONFIG_LOOKASIDE, nullptr, 512, 16);
+  if (rc != SQLITE_OK) db_log_sqlite_error("configure lookaside", rc);
   Serial.println("[DB] open OK");
 
   
@@ -406,12 +410,6 @@ static bool loadItems() {
 
   updateLoading("Preparing UI...");
   refreshDecryptedItemNames();
-
-  g_vault.categories.reserve(MAX_CATEGORIES);
-  for (auto& c : g_vault.categories) {
-    c.items.reserve(MAX_PASSWORDS_PER_CATEGORY);
-    c.item_names_decrypted.reserve(MAX_PASSWORDS_PER_CATEGORY);
-  }
 
   Serial.printf("[IO] loadItems OK, categories=%u\n", (unsigned)g_vault.categories.size());
   return true;
